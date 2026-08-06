@@ -380,8 +380,6 @@
     <string name="terminal_tmux_unavailable">This connection does not use tmux, so there are no windows to switch</string>
     <string name="settings_tmux_prefix">tmux prefix key</string>
     <string name="settings_tmux_prefix_detail">Every tmux shortcut is sent as this key then a letter. Change it if your tmux.conf remaps the prefix.</string>
-    <string name="settings_swipe_windows">Swipe to switch tmux windows</string>
-    <string name="settings_swipe_windows_detail">Drag left or right across the terminal for the next or previous window</string>
     <string name="files_title">Files</string>
     <string name="files_action_up">Go up one level</string>
     <string name="files_action_home">Home directory</string>

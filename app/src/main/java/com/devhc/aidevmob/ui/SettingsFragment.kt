@@ -255,11 +255,6 @@ class SettingsFragment : Fragment() {
             settings.tmuxPrefix = 'a' + position
         }
 
-        binding.switchSwipeWindows.isChecked = settings.swipeSwitchesWindows
-        binding.switchSwipeWindows.setOnCheckedChangeListener { _, checked ->
-            settings.swipeSwitchesWindows = checked
-        }
-
         binding.switchKeepScreenOn.isChecked = settings.keepScreenOn
         binding.switchKeepScreenOn.setOnCheckedChangeListener { _, checked ->
             settings.keepScreenOn = checked

@@ -226,22 +226,6 @@
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchSwipeWindows"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/settings_swipe_windows"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/settings_swipe_windows_detail"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchKeepScreenOn"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

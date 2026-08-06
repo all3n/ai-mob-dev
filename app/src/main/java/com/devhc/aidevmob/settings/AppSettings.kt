@@ -51,11 +51,6 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_PREVIEW_THEME, null) ?: "SYSTEM"
         set(value) = prefs.edit().putString(KEY_PREVIEW_THEME, value).apply()
 
-    /** Whether a horizontal swipe across the terminal switches tmux windows. */
-    var swipeSwitchesWindows: Boolean
-        get() = prefs.getBoolean(KEY_SWIPE_WINDOWS, true)
-        set(value) = prefs.edit().putBoolean(KEY_SWIPE_WINDOWS, value).apply()
-
     /** Runtime used for newly started FRPC tunnels. Running tunnels keep their current kernel. */
     var frpcKernel: FrpcKernel
         get() = FrpcKernel.from(prefs.getString(KEY_FRPC_KERNEL, null))
@@ -79,7 +74,6 @@ class AppSettings(context: Context) {
         private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
         private const val KEY_UPDATE_TOKEN = "updateToken"
         private const val KEY_TMUX_PREFIX = "tmuxPrefix"
-        private const val KEY_SWIPE_WINDOWS = "swipeSwitchesWindows"
         private const val KEY_PREVIEW_THEME = "previewTheme"
         private const val KEY_FRPC_KERNEL = "frpcKernel"
     }
