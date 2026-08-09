@@ -16,8 +16,12 @@ import com.google.android.material.color.MaterialColors
  * A draggable dot for scrolling long content by hand.
  *
  * The platform scrollbar is a two-pixel hint that cannot be grabbed, which makes a thousand-line file
- * or a directory of hundreds a lot of flinging. This is deliberately large and translucent: big enough
- * to hit with a thumb, faint enough to sit over content without hiding it.
+ * or a directory of hundreds a lot of flinging.
+ *
+ * It stays on screen the whole time the content is scrollable, dimmed while idle and solid while in
+ * use. An earlier version only appeared during a scroll and faded a moment later, which put it out of
+ * sight exactly when someone reached for it - a control you have to already know about is not a
+ * control.
  *
  * Sits as an overlay above whatever it scrolls, and only takes the touches that land on the dot itself
  * - everything else falls through to the list, so ordinary scrolling is untouched.
@@ -40,6 +44,10 @@ class FastScrollHandle @JvmOverloads constructor(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val grip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
 
     private var target: Target? = null
     private var dragging = false
@@ -51,15 +59,24 @@ class FastScrollHandle @JvmOverloads constructor(
     private val edgeMargin = dp(10f)
 
     private val handler = Handler(Looper.getMainLooper())
-    private val fadeOut = Runnable { if (!dragging) animate().alpha(0f).setDuration(220).start() }
+
+    /** Back to the resting alpha, not to invisible: the dot has to remain findable. */
+    private val settle = Runnable {
+        if (!dragging) animate().alpha(IDLE_ALPHA).setDuration(260).start()
+    }
 
     init {
         val accent = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, 0xFF2F6F5E.toInt())
         fill.color = accent
-        fill.alpha = 0x4D
-        stroke.color = accent
-        stroke.alpha = 0x99
-        stroke.strokeWidth = dp(1.5f)
+        fill.alpha = 0xD8
+        stroke.color = 0xFFFFFFFF.toInt()
+        stroke.alpha = 0xCC
+        stroke.strokeWidth = dp(2f)
+        grip.color = 0xFFFFFFFF.toInt()
+        grip.strokeWidth = dp(2f)
+        // A soft shadow keeps the dot legible over both a white listing and a dark code pane.
+        fill.setShadowLayer(dp(6f), 0f, dp(2f), 0x59000000)
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
         alpha = 0f
     }
 
@@ -74,7 +91,9 @@ class FastScrollHandle @JvmOverloads constructor(
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) = reveal()
         })
-        reveal()
+        // Rows arrive after this call, so "is there anything to scroll" is only answerable later.
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> settleNow() }
+        settleNow()
     }
 
     fun attachTo(scroll: ScrollView) {
@@ -85,10 +104,11 @@ class FastScrollHandle @JvmOverloads constructor(
             override fun scrollTo(offset: Int) = scroll.scrollTo(0, offset)
         }
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> reveal() }
-        reveal()
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> settleNow() }
+        settleNow()
     }
 
-    /** Shows the dot and starts the idle countdown; called on every scroll. */
+    /** Brings the dot to full strength and starts the settle timer; called on every scroll. */
     fun reveal() {
         if (!scrollable()) {
             animate().cancel()
@@ -96,15 +116,31 @@ class FastScrollHandle @JvmOverloads constructor(
             return
         }
         animate().alpha(1f).setDuration(120).start()
-        handler.removeCallbacks(fadeOut)
-        handler.postDelayed(fadeOut, IDLE_FADE_MS)
+        handler.removeCallbacks(settle)
+        handler.postDelayed(settle, SETTLE_DELAY_MS)
         invalidate()
     }
 
-    /** Nothing to drag when the content barely overflows; a dot there would be pure decoration. */
+    /** Nothing to drag when the content fits; anywhere else the dot stays put. */
     private fun scrollable(): Boolean {
         val t = target ?: return false
-        return t.range > t.extent * 1.2f && t.extent > 0
+        return t.extent > 0 && t.range > t.extent + dp(24f)
+    }
+
+    // Sizing arrives after attach, so this is usually where the dot first becomes visible.
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        post { settleNow() }
+    }
+
+    /** Shows the dot at its resting strength without the temporary highlight. */
+    fun settleNow() {
+        if (!scrollable()) {
+            alpha = 0f
+            return
+        }
+        animate().alpha(IDLE_ALPHA).setDuration(160).start()
+        invalidate()
     }
 
     private fun centreY(): Float {
@@ -122,6 +158,14 @@ class FastScrollHandle @JvmOverloads constructor(
         val cy = centreY()
         canvas.drawCircle(cx, cy, radius, fill)
         canvas.drawCircle(cx, cy, radius, stroke)
+
+        // Two chevrons: says "drag me up or down" where a plain disc says nothing.
+        val arm = dp(5f)
+        val gap = dp(5f)
+        canvas.drawLine(cx - arm, cy - gap, cx, cy - gap - arm * 0.8f, grip)
+        canvas.drawLine(cx, cy - gap - arm * 0.8f, cx + arm, cy - gap, grip)
+        canvas.drawLine(cx - arm, cy + gap, cx, cy + gap + arm * 0.8f, grip)
+        canvas.drawLine(cx, cy + gap + arm * 0.8f, cx + arm, cy + gap, grip)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -133,7 +177,7 @@ class FastScrollHandle @JvmOverloads constructor(
                 dragging = true
                 grabOffset = event.y - centreY()
                 parent.requestDisallowInterceptTouchEvent(true)
-                handler.removeCallbacks(fadeOut)
+                handler.removeCallbacks(settle)
                 animate().alpha(1f).setDuration(80).start()
                 return true
             }
@@ -149,7 +193,7 @@ class FastScrollHandle @JvmOverloads constructor(
                 if (!dragging) return false
                 dragging = false
                 parent.requestDisallowInterceptTouchEvent(false)
-                handler.postDelayed(fadeOut, IDLE_FADE_MS)
+                handler.postDelayed(settle, SETTLE_DELAY_MS)
                 return true
             }
         }
@@ -166,12 +210,14 @@ class FastScrollHandle @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(fadeOut)
+        handler.removeCallbacks(settle)
     }
 
     private fun dp(value: Float) = value * resources.displayMetrics.density
 
     private companion object {
-        const val IDLE_FADE_MS = 1400L
+        /** Resting strength: clearly present, still readable through. */
+        const val IDLE_ALPHA = 0.72f
+        const val SETTLE_DELAY_MS = 900L
     }
 }
