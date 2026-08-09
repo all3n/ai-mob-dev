@@ -1,5 +1,6 @@
 package com.devhc.aidevmob.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,6 +13,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -29,6 +31,7 @@ import com.devhc.aidevmob.R
 import com.devhc.aidevmob.databinding.ActivityFileBrowserBinding
 import com.devhc.aidevmob.databinding.DialogFileActionsBinding
 import com.devhc.aidevmob.frp.TunnelGate
+import com.devhc.aidevmob.settings.ApkDownloader
 import com.devhc.aidevmob.settings.AppSettings
 import com.devhc.aidevmob.ssh.ConnectionConfig
 import com.devhc.aidevmob.ssh.ConnectionStore
@@ -40,6 +43,7 @@ import com.devhc.aidevmob.ssh.TofuHostKeyVerifier
 import com.devhc.aidevmob.ssh.parentPath
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
@@ -437,6 +441,8 @@ class FileBrowserActivity : AppCompatActivity() {
     private fun openEntry(entry: RemoteEntry) {
         when {
             entry.isDirectory -> navigateTo(entry.path)
+            // Nothing to preview in an APK, and installing it is the only thing anyone wants here.
+            isApk(entry.name) -> showActions(entry)
             // In picking mode a file is not a valid answer, and previewing one would be a detour.
             pickingFolder -> Toast.makeText(this, R.string.files_pick_only_folders, Toast.LENGTH_SHORT).show()
             else -> preview(entry)
@@ -462,6 +468,13 @@ class FileBrowserActivity : AppCompatActivity() {
         sheetBinding.buttonPreview.visibility = if (entry.isDirectory) View.GONE else View.VISIBLE
         sheetBinding.buttonDownload.visibility = if (entry.isDirectory) View.GONE else View.VISIBLE
 
+        sheetBinding.buttonInstallApk.visibility =
+            if (!entry.isDirectory && isApk(entry.name)) View.VISIBLE else View.GONE
+        sheetBinding.buttonInstallApk.setOnClickListener {
+            sheet.dismiss()
+            installApk(entry)
+        }
+
         sheetBinding.buttonPreview.setOnClickListener {
             sheet.dismiss()
             preview(entry)
@@ -484,6 +497,83 @@ class FileBrowserActivity : AppCompatActivity() {
      * Loads [entry] into the right-hand pane. Text and images render inline; anything else says so and
      * offers the download instead of showing bytes as mojibake.
      */
+    private fun isApk(fileName: String): Boolean = fileName.endsWith(".apk", ignoreCase = true)
+
+    /**
+     * Pulls an APK down and hands it to the system installer.
+     *
+     * The file has to exist locally first - the installer takes a content URI, not an SFTP path - so
+     * this is a download with a different destination, into the one cache directory the FileProvider
+     * exposes for it.
+     */
+    private fun installApk(entry: RemoteEntry) {
+        val active = session ?: return
+        if (!packageManager.canRequestPackageInstalls()) {
+            // Only grantable from settings, and the download would be wasted without it.
+            Toast.makeText(this, R.string.files_install_permission, Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            return
+        }
+
+        busy(true)
+        binding.textPreviewNotice.visibility = View.GONE
+        Toast.makeText(
+            this,
+            getString(R.string.files_install_downloading, entry.name),
+            Toast.LENGTH_SHORT
+        ).show()
+
+        sftpExecutor.execute {
+            val result = runCatching {
+                val directory = File(cacheDir, APK_CACHE_DIR).apply { mkdirs() }
+                // One file per name, overwritten: the cache is a staging area, not a download folder.
+                val target = File(directory, entry.name.substringAfterLast('/'))
+                target.outputStream().use { active.download(entry.path, it) }
+                target
+            }
+            onUi {
+                busy(false)
+                result
+                    .onSuccess(::startInstall)
+                    .onFailure { showFailure(it, retry = null) }
+            }
+        }
+    }
+
+    /** Rejects anything that is not a zip: an HTML error page saved as .apk is a confusing installer error. */
+    private fun startInstall(apk: File) {
+        val looksRight = runCatching {
+            apk.inputStream().use { stream ->
+                val header = ByteArray(4)
+                stream.read(header) == 4 && header[0] == 'P'.code.toByte() &&
+                    header[1] == 'K'.code.toByte() && header[2] == 3.toByte() && header[3] == 4.toByte()
+            }
+        }.getOrDefault(false)
+
+        if (!looksRight) {
+            apk.delete()
+            Toast.makeText(this, R.string.files_install_not_apk, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        try {
+            startActivity(ApkDownloader.installIntent(this, apk))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(
+                this,
+                getString(R.string.files_install_failed, e.message ?: e::class.java.simpleName),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     private fun preview(entry: RemoteEntry) {
         val active = session ?: return
         val kind = previewKind(entry.name)
@@ -849,6 +939,8 @@ class FileBrowserActivity : AppCompatActivity() {
             "c", "h", "cpp", "hpp", "cs", "rb", "php", "swift", "sh", "bash", "zsh", "fish", "sql",
             "html", "css", "scss", "lua", "vim", "diff", "patch", "csv", "tsv"
         )
+
+        private const val APK_CACHE_DIR = "browser-apks"
 
         private const val DEFAULT_LIST_WEIGHT = 0.34f
         private const val MIN_LIST_WEIGHT = 0.15f

@@ -31,6 +31,17 @@
         android:textIsSelectable="true" />
 
     <com.google.android.material.button.MaterialButton
+        android:id="@+id/buttonInstallApk"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="start|center_vertical"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:text="@string/files_action_install"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/buttonPreview"
         style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="match_parent"

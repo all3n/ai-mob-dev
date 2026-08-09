@@ -437,4 +437,9 @@
     <string name="settings_preview_theme_dark">Dark</string>
     <string name="files_parent_entry">Up one level</string>
     <string name="files_fast_scroll">Drag to scroll</string>
+    <string name="files_action_install">Install this APK</string>
+    <string name="files_install_downloading">Downloading %1$s before installing…</string>
+    <string name="files_install_not_apk">That file is not an APK — nothing was installed</string>
+    <string name="files_install_permission">Allow installing apps from AI Dev Mobile first, then tap install again</string>
+    <string name="files_install_failed">Could not open the system installer: %1$s</string>
 </resources>

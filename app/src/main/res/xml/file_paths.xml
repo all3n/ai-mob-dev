@@ -4,4 +4,9 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <!-- APKs pulled from a remote host and handed straight to the installer. Kept apart from the
+         updater's directory so a browser download can never be mistaken for an app update. -->
+    <cache-path
+        name="browser-apks"
+        path="browser-apks/" />
 </paths>

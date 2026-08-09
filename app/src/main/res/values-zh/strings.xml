@@ -424,4 +424,9 @@
     <string name="settings_preview_theme_dark">深色</string>
     <string name="files_parent_entry">上一级</string>
     <string name="files_fast_scroll">拖动滚动</string>
+    <string name="files_action_install">安装这个 APK</string>
+    <string name="files_install_downloading">正在下载 %1$s，准备安装…</string>
+    <string name="files_install_not_apk">这个文件不是 APK，未执行安装</string>
+    <string name="files_install_permission">请先允许 AI Dev Mobile 安装应用，然后重新点击安装</string>
+    <string name="files_install_failed">打不开系统安装器：%1$s</string>
 </resources>
