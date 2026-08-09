@@ -147,6 +147,8 @@ class FileBrowserActivity : AppCompatActivity() {
         binding.recyclerFiles.layoutManager = LinearLayoutManager(this)
         binding.recyclerFiles.adapter = adapter
         binding.swipeRefresh.setOnRefreshListener { navigateTo(currentPath, fromPullToRefresh = true) }
+        binding.fastScrollList.attachTo(binding.recyclerFiles)
+        binding.fastScrollPreview.attachTo(binding.scrollPreviewText)
 
         binding.buttonClosePreview.setOnClickListener { closePreview() }
         binding.buttonCollapseTree.setOnClickListener { setTreeCollapsed(true) }
@@ -348,6 +350,8 @@ class FileBrowserActivity : AppCompatActivity() {
             if (parent == null) visible
             else listOf(parentEntry(parent)) + visible
         )
+        // The new listing may be short enough that the handle should not show at all.
+        binding.recyclerFiles.post { binding.fastScrollList.reveal() }
 
         when {
             visible.isNotEmpty() -> hideState()
@@ -540,6 +544,7 @@ class FileBrowserActivity : AppCompatActivity() {
                 showGutter(loaded.text)
                 binding.textPreviewContent.text =
                     loaded.text.ifBlank { getString(R.string.files_preview_empty) }
+                binding.scrollPreviewText.post { binding.fastScrollPreview.reveal() }
                 if (loaded.truncated) {
                     showPreviewNotice(
                         getString(R.string.files_preview_truncated, SftpSession.MAX_PREVIEW_BYTES / 1024)

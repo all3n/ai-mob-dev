@@ -423,4 +423,5 @@
     <string name="settings_preview_theme_light">浅色</string>
     <string name="settings_preview_theme_dark">深色</string>
     <string name="files_parent_entry">上一级</string>
+    <string name="files_fast_scroll">拖动滚动</string>
 </resources>

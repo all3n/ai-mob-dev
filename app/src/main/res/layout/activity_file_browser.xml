@@ -71,6 +71,13 @@
                     android:paddingBottom="16dp" />
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+            <!-- Overlay, not a sibling of the list: it has to float above the rows to be grabbable. -->
+            <com.devhc.aidevmob.ui.FastScrollHandle
+                android:id="@+id/fastScrollList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/files_fast_scroll" />
+
             <!-- One state view for "empty", "connecting" and "failed": each gets a glyph, a sentence
                  and an optional action, rather than a bare line of text. -->
             <LinearLayout
@@ -312,6 +319,12 @@
                         </HorizontalScrollView>
                     </LinearLayout>
                 </ScrollView>
+
+                <com.devhc.aidevmob.ui.FastScrollHandle
+                    android:id="@+id/fastScrollPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/files_fast_scroll" />
 
                 <ImageView
                     android:id="@+id/imagePreview"
