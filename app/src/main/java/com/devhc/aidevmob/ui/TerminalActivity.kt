@@ -82,6 +82,7 @@ class TerminalActivity : AppCompatActivity() {
         if (settings.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding.terminalView.setTerminalViewClient(viewClient)
         binding.terminalView.requestFocus()
+        binding.fastScrollTerminal.attachTo(binding.terminalView)
 
         buildExtraKeysRow()
 

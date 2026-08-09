@@ -86,5 +86,5 @@ tag 构建会把版本号对齐到 tag（`v0.1.0` → versionName `0.1.0`，vers
 
 ## 第三方代码
 
-- `app/src/main/java/com/termux/**` — 来自 [termux/termux-app](https://github.com/termux/termux-app) 的 terminal-view / terminal-emulator 模块（Apache-2.0）。其中 `TerminalSession.java` 被改写：原版把终端绑定到本地 JNI pty 子进程，这里替换成注入的输入/输出流，以便由 SSH 通道驱动；其余 VT100 解析与渲染代码未改动。
+- `app/src/main/java/com/termux/**` — 来自 [termux/termux-app](https://github.com/termux/termux-app) 的 terminal-view / terminal-emulator 模块（Apache-2.0）。其中两个文件有改动。`TerminalSession.java`：原版把终端绑定到本地 JNI pty 子进程，这里替换成注入的输入/输出流，以便由 SSH 通道驱动。`TerminalView.java`：新增了四个读写回滚位置的公开方法——原版对应的方法是 protected，应用里的滚动手柄够不着。其余 VT100 解析与渲染代码未改动。
 - frpc 来自 [fatedier/frp](https://github.com/fatedier/frp)（Apache-2.0），license 随包放在 `app/src/main/assets/licenses/`。

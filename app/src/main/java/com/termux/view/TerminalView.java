@@ -450,6 +450,38 @@ public final class TerminalView extends View {
         return mEmulator == null ? 1 : mEmulator.getScreen().getActiveRows() + mTopRow - mEmulator.mRows;
     }
 
+    // --- Local addition (not upstream Termux) --------------------------------------------------
+    // The three compute*() methods above are protected, and mTopRow is package-private, so the
+    // scroll handle in the app module has no way to read or set the scrollback position. These
+    // expose exactly that, in rows, and nothing else.
+
+    /** Total rows the view can show, scrollback included. */
+    public int getScrollRangeRows() {
+        return computeVerticalScrollRange();
+    }
+
+    /** Rows visible at once. */
+    public int getScrollExtentRows() {
+        return computeVerticalScrollExtent();
+    }
+
+    /** How far down the transcript the view currently sits; equals range - extent at the bottom. */
+    public int getScrollOffsetRows() {
+        return computeVerticalScrollOffset();
+    }
+
+    /**
+     * Moves the view to [offsetRows] down the transcript, clamped to what exists. Expressed the same
+     * way as {@link #getScrollOffsetRows()} so a caller can round-trip the value it just read.
+     */
+    public void setScrollOffsetRows(int offsetRows) {
+        if (mEmulator == null) return;
+        int history = mEmulator.getScreen().getActiveTranscriptRows();
+        int top = offsetRows + mEmulator.mRows - mEmulator.getScreen().getActiveRows();
+        mTopRow = Math.min(0, Math.max(-history, top));
+        invalidate();
+    }
+
     public void onScreenUpdated() {
         onScreenUpdated(false);
     }

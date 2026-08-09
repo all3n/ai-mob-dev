@@ -86,5 +86,5 @@ Since in-app updates install over the existing app, every release has to be sign
 
 ## Third-party code
 
-- `app/src/main/java/com/termux/**` — the terminal-view / terminal-emulator modules from [termux/termux-app](https://github.com/termux/termux-app) (Apache-2.0). `TerminalSession.java` is modified: upstream binds the terminal to a local JNI pty subprocess, here that is replaced with injected input/output streams so an SSH channel can drive it. The VT100 parsing and rendering code is untouched.
+- `app/src/main/java/com/termux/**` — the terminal-view / terminal-emulator modules from [termux/termux-app](https://github.com/termux/termux-app) (Apache-2.0). Two files are modified. `TerminalSession.java`: upstream binds the terminal to a local JNI pty subprocess, here that is replaced with injected input/output streams so an SSH channel can drive it. `TerminalView.java`: four public accessors were added for the scrollback position, because the ones upstream provides are protected and the app's scroll handle has to read and set it. The VT100 parsing and rendering code is untouched.
 - frpc comes from [fatedier/frp](https://github.com/fatedier/frp) (Apache-2.0); its license ships in `app/src/main/assets/licenses/`.

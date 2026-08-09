@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.ScrollView
 import androidx.recyclerview.widget.RecyclerView
+import com.termux.view.TerminalView
 import com.google.android.material.color.MaterialColors
 
 /**
@@ -96,6 +97,33 @@ class FastScrollHandle @JvmOverloads constructor(
         settleNow()
     }
 
+    /**
+     * The terminal scrolls in rows rather than pixels and drives none of the platform scroll
+     * machinery, so it reports rows here - the handle only ever works in fractions, so the unit does
+     * not matter as long as all three agree.
+     */
+    fun attachTo(terminal: TerminalView) {
+        target = object : Target {
+            override val offset get() = terminal.scrollOffsetRows
+            override val extent get() = terminal.scrollExtentRows
+            override val range get() = terminal.scrollRangeRows
+            override fun scrollTo(offset: Int) = terminal.setScrollOffsetRows(offset)
+        }
+        // The terminal moves mTopRow directly instead of scrolling the view, so no scroll callback
+        // ever fires. It does redraw on every change, which is close enough to watch for.
+        var lastOffset = Int.MIN_VALUE
+        terminal.viewTreeObserver.addOnPreDrawListener {
+            val now = terminal.scrollOffsetRows
+            if (now != lastOffset) {
+                lastOffset = now
+                // Cursor blinks redraw too; only an actual move should wake the handle.
+                if (!dragging) reveal() else invalidate()
+            }
+            true
+        }
+        settleNow()
+    }
+
     fun attachTo(scroll: ScrollView) {
         target = object : Target {
             override val offset get() = scroll.scrollY
@@ -121,10 +149,18 @@ class FastScrollHandle @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Nothing to drag when the content fits; anywhere else the dot stays put. */
+    /**
+     * Nothing to drag when the content barely overflows.
+     *
+     * Proportional rather than a fixed distance, because the targets do not share a unit: lists and
+     * text report pixels, the terminal reports rows. A fixed 24dp would mean "70 rows of scrollback"
+     * there and hide the handle almost always.
+     */
     private fun scrollable(): Boolean {
         val t = target ?: return false
-        return t.extent > 0 && t.range > t.extent + dp(24f)
+        if (t.extent <= 0) return false
+        val minOverflow = (t.extent / 20).coerceAtLeast(1)
+        return t.range > t.extent + minOverflow
     }
 
     // Sizing arrives after attach, so this is usually where the dot first becomes visible.
