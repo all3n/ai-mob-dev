@@ -115,6 +115,9 @@ dependencies {
     // built-in "BC" provider, so declare it explicitly to pin the compile-time API.
     implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")
 
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+
     // Only used by the launch smoke test in src/androidTest: ActivityScenario opens the app for real
     // on an emulator, which is the only way to catch a crash in an Activity's own initialisation.
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

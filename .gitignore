@@ -6,6 +6,7 @@ build/
 .cxx/
 *.apk
 *.aab
+server/aidevmob-server
 
 # Local SDK paths / machine-specific config
 local.properties

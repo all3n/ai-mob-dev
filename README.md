@@ -11,6 +11,7 @@ An Android client for driving the tmux session on your computer from your phone:
 - **Tunnels** — two levels: a *server* holds an frps endpoint (address, port, auth token), and each *tunnel* is an STCP visitor under one of them (proxy name, secret key, local port), so visitors sharing an frps describe it once. Each tunnel runs independently on its own local port and can use either the stable Go executable or the in-process C++ preview core, selected in Settings. Only frpc ever runs on the phone
 - **Automatic tunnelling** — a connection can be bound to a tunnel; opening its terminal starts that tunnel if needed and waits for it to come up
 - **Terminal** — a full VT100 terminal (Termux's terminal-view / terminal-emulator) plus an extra key row (arrows ←↓↑→ repeat when held, and their encoding follows the foreground program's application-cursor mode, so they work inside vim / less), with automatic reconnection that resumes losslessly when tmux is in play
+- **Agent (DeepSeek Harness)** — native mobile tab for browsing local `deepseek-harness` projects and sessions over FRPC or direct HTTP, streaming live reasoning and Markdown replies, collapsible thinking/tool outputs, sending `queue` or `steer` prompts, cancelling turns, approving tool calls, and answering multi-question batches with persistent drafts
 - **Languages** — English and 简体中文, following the system by default and switchable in settings (on Android 13+ it also plugs into the system's per-app language setting)
 - **Settings** — FRPC kernel selection, self-diagnostics (is frpc executable, and does actually running it report a version; did BouncyCastle get swapped in; network, permissions, and any connection missing its credential), global options (terminal font size, keep screen on, startup permission prompt, language), version and signing fingerprint, in-app update check and install, and help
 
@@ -51,6 +52,35 @@ The C++ preview core is compiled automatically by Gradle through CMake. Its plat
 **Why the `.so` name**: Android 10+ refuses to execute files in an app's private directory, but anything packaged as a native library is extracted to `nativeLibraryDir` at install time with the execute bit set. Together with `packaging.jniLibs.useLegacyPackaging = true` in `app/build.gradle.kts` (which forces `extractNativeLibs=true`), that is what lets `ProcessBuilder` actually exec it.
 
 Only `arm64-v8a` is built, so tunnelling does not work on the usual x86_64 emulator.
+
+### Local development server
+
+The standalone Go module under `server/` accepts local development callbacks
+over MCP and exposes app state and registered local web ports through an API.
+It does not start or configure `frps`/`frpc`; configure both ends separately.
+
+```bash
+cd server
+go run ./cmd/aidevmob-server \
+  --api-addr 127.0.0.1:12541 \
+  --mcp-addr 127.0.0.1:12542 \
+  --dsh-addr 127.0.0.1:12543
+```
+
+After MCP registers `test_app` port `31234`, the API proxies
+`http://127.0.0.1:12541/test_app/31234/` to local `127.0.0.1:31234`. Only
+registered local ports are proxied. See `server/README.md` for tool, API, and
+authentication details.
+
+### DeepSeek Harness plugin (`dsh-plugin/`)
+
+`dsh-plugin/` (`@aidevmob/dsh-plugin`) bridges a local `~/work/deepseek-harness` instance to `ai-mob-dev`:
+
+```bash
+./scripts/link_dsh.sh
+```
+
+This adds the plugin to `~/.dsh/cordis.patch.yml`. When DeepSeek Harness runs, the plugin serves `/api/v1/dsh/*` on `127.0.0.1:12543` (also reverse-proxied by `aidevmob-server` on `127.0.0.1:12541/api/v1/dsh/*`) and registers `http://127.0.0.1:12542/mcp` with `mcpManager`. From the **Agent** tab in the Android app, you can browse projects and sessions, view live session progress, send prompts (`queue` / `steer`), stop active turns, and approve tool calls or answer agent questions.
 
 ### C++ FRPC preview
 

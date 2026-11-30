@@ -1,0 +1,33 @@
+# `@aidevmob/dsh-plugin`
+
+DeepSeek Harness (`dsh`) plugin that links `~/work/deepseek-harness` with `ai-mob-dev`:
+
+1. **Mobile REST & SSE API (`127.0.0.1:12543`, `/api/v1/dsh/*`)**:
+   - `GET /api/v1/dsh/healthz` — health status
+   - `GET /api/v1/dsh/projects` — list all workspaces (projects) and their sessions with running status, latest message preview, and pending approval/question counts
+   - `POST /api/v1/dsh/sessions` — create a new session in a project (`workspaceId` or `cwd`) with an optional initial prompt
+   - `GET /api/v1/dsh/sessions/:sessionId` — read session conversation progress (user prompts, assistant thinking & markdown replies, tool calls/results, inbox queue, pending approvals, pending questions)
+   - `POST /api/v1/dsh/sessions/:sessionId/prompt` — send a prompt (`mode: "queue" | "steer"`)
+   - `POST /api/v1/dsh/sessions/:sessionId/cancel` — cancel the active turn
+   - `POST /api/v1/dsh/sessions/:sessionId/approval` — approve (`allowed-once`) or reject (`rejected`) a pending tool approval request from the phone
+   - `POST /api/v1/dsh/sessions/:sessionId/question` — submit validated batch answers (`{ callId, answers: [{ id, selected, custom? }] }`) for active or continued `ask_user_question` prompts, including single/multi-select, free-text, and scoped approval-intent actions
+   - `GET /api/v1/dsh/events` — Server-Sent Events stream for real-time updates
+2. **`aidevmob-server` MCP Integration**:
+   - Automatically registers `http://127.0.0.1:12542/mcp` into `ctx.mcpManager` under the `aidevmob` server name when available.
+
+## Link to `deepseek-harness`
+
+Run from the root of `ai-mob-dev`:
+
+```bash
+./scripts/link_dsh.sh
+```
+
+This registers the plugin in `~/.dsh/cordis.patch.yml` (the global home patch layer loaded by all `deepseek-harness` profiles, including `dsh web`, `desktop`, and `dsh-tui`).
+
+You can also pass it explicitly on launch:
+
+```bash
+cd ~/work/deepseek-harness
+pnpm dsh web --patch ~/work/ai-mob-dev/dsh-plugin/cordis.patch.yml
+```

@@ -57,6 +57,7 @@ class MainActivitySmokeTest {
 
         val tabs = listOf(
             R.id.navConnect to ConnectionListFragment::class.java,
+            R.id.navAgent to DshProjectListFragment::class.java,
             R.id.navCredential to CredentialListFragment::class.java,
             R.id.navTunnel to TunnelListFragment::class.java,
             R.id.navSettings to SettingsFragment::class.java

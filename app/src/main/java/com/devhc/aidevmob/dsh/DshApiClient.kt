@@ -1,0 +1,175 @@
+package com.devhc.aidevmob.dsh
+
+import android.content.Context
+import com.devhc.aidevmob.frp.FrpcConfigStore
+import com.devhc.aidevmob.frp.TunnelGate
+import com.devhc.aidevmob.settings.AppSettings
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * HTTP client for the DeepSeek Harness mobile bridge (`/api/v1/dsh/...`), reachable either through
+ * `aidevmob-server` (port 12541) or directly on the `@aidevmob/dsh-plugin` port (12543) over an
+ * FRPC tunnel or direct host:port.
+ */
+class DshApiClient(
+    private val endpointProvider: () -> EndpointInfo,
+    private val tunnelReadyCheck: (EndpointInfo) -> Unit
+) {
+
+    constructor(context: Context) : this(
+        endpointProvider = createContextEndpointProvider(context.applicationContext),
+        tunnelReadyCheck = { endpoint ->
+            val tunnelId = endpoint.tunnelId
+            if (tunnelId != null) {
+                val error = TunnelGate.awaitRunning(context.applicationContext, tunnelId)
+                if (error != null) {
+                    throw IOException(error)
+                }
+            }
+        }
+    )
+
+    data class EndpointInfo(
+        val baseUrl: String,
+        val displayLabel: String,
+        val token: String?,
+        val tunnelId: String?
+    )
+
+    fun resolveEndpoint(): EndpointInfo = endpointProvider()
+
+    fun listProjects(): List<DshProject> {
+        val obj = requestJson("GET", "/api/v1/dsh/projects", null)
+        return DshJsonCodec.parseProjects(obj)
+    }
+
+    fun getSessionDetail(sessionId: String, afterSeq: Int = -1): DshSessionDetail {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val path = if (afterSeq >= 0) {
+            "/api/v1/dsh/sessions/$encoded?afterSeq=$afterSeq"
+        } else {
+            "/api/v1/dsh/sessions/$encoded"
+        }
+        val obj = requestJson("GET", path, null)
+        return DshJsonCodec.parseSessionDetail(sessionId, obj)
+    }
+
+    fun createSession(workspaceId: String?, cwd: String?, prompt: String?): String {
+        val body = JSONObject()
+        if (!workspaceId.isNullOrBlank() && workspaceId != "__ungrouped__") {
+            body.put("workspaceId", workspaceId)
+        }
+        if (!cwd.isNullOrBlank()) {
+            body.put("cwd", cwd)
+        }
+        if (!prompt.isNullOrBlank()) {
+            body.put("prompt", prompt)
+        }
+        val obj = requestJson("POST", "/api/v1/dsh/sessions", body)
+        return obj.getString("sessionId")
+    }
+
+    fun sendPrompt(sessionId: String, text: String, mode: String = "queue") {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val body = JSONObject()
+            .put("text", text)
+            .put("mode", mode)
+        requestJson("POST", "/api/v1/dsh/sessions/$encoded/prompt", body)
+    }
+
+    fun cancelSession(sessionId: String) {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        requestJson("POST", "/api/v1/dsh/sessions/$encoded/cancel", JSONObject())
+    }
+
+    fun decideApproval(sessionId: String, approvalId: String, decision: String) {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val body = JSONObject()
+            .put("approvalId", approvalId)
+            .put("decision", decision)
+        requestJson("POST", "/api/v1/dsh/sessions/$encoded/approval", body)
+    }
+
+    fun answerQuestions(sessionId: String, callId: String, answers: List<DshQuestionAnswer>) {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val body = DshJsonCodec.encodeQuestionAnswerRequest(callId, answers)
+        requestJson("POST", "/api/v1/dsh/sessions/$encoded/question", body)
+    }
+
+    private fun requestJson(method: String, path: String, body: JSONObject?): JSONObject {
+        val endpoint = resolveEndpoint()
+        tunnelReadyCheck(endpoint)
+
+        val conn = (URL(endpoint.baseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 8_000
+            readTimeout = 15_000
+            setRequestProperty("Accept", "application/json")
+            if (!endpoint.token.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer ${endpoint.token}")
+            }
+        }
+        try {
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                val bytes = body.toString().toByteArray(Charsets.UTF_8)
+                conn.outputStream.use { it.write(bytes) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val errMessage = try {
+                    val errJson = JSONObject(text)
+                    val errField = errJson.opt("error")
+                    when (errField) {
+                        is JSONObject -> errField.optString("message", "HTTP $code")
+                        is String -> errField
+                        else -> "HTTP $code"
+                    }
+                } catch (_: Exception) {
+                    text.ifBlank { "HTTP $code" }
+                }
+                throw IOException(errMessage)
+            }
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        private fun createContextEndpointProvider(appContext: Context): () -> EndpointInfo {
+            val settings = AppSettings(appContext)
+            val tunnelStore = FrpcConfigStore(appContext)
+            return provider@{
+                val tunnelId = settings.dshTunnelId
+                val token = settings.dshToken
+                if (!tunnelId.isNullOrBlank()) {
+                    val tunnel = tunnelStore.get(tunnelId)
+                    if (tunnel != null) {
+                        return@provider EndpointInfo(
+                            baseUrl = "http://127.0.0.1:${tunnel.bindPort}",
+                            displayLabel = "${tunnel.displayName} (127.0.0.1:${tunnel.bindPort})",
+                            token = token,
+                            tunnelId = tunnel.id
+                        )
+                    }
+                }
+                val host = settings.dshHost.ifBlank { AppSettings.DEFAULT_DSH_HOST }
+                val port = settings.dshPort
+                EndpointInfo(
+                    baseUrl = "http://$host:$port",
+                    displayLabel = "$host:$port",
+                    token = token,
+                    tunnelId = null
+                )
+            }
+        }
+    }
+}

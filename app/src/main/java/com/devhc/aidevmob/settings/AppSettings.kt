@@ -64,11 +64,33 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_UPDATE_TOKEN, null)?.takeIf { it.isNotBlank() }
         set(value) = prefs.edit().putString(KEY_UPDATE_TOKEN, value?.trim().orEmpty()).apply()
 
+    /** Optional FRPC tunnel ID used by the DeepSeek Harness Agent tab. */
+    var dshTunnelId: String?
+        get() = prefs.getString(KEY_DSH_TUNNEL_ID, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_DSH_TUNNEL_ID, value?.trim().orEmpty()).apply()
+
+    /** Direct host for the DeepSeek Harness / aidevmob-server endpoint when no tunnel is selected. */
+    var dshHost: String
+        get() = prefs.getString(KEY_DSH_HOST, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_DSH_HOST
+        set(value) = prefs.edit().putString(KEY_DSH_HOST, value.trim().ifBlank { DEFAULT_DSH_HOST }).apply()
+
+    /** Direct port for the DeepSeek Harness / aidevmob-server endpoint when no tunnel is selected. */
+    var dshPort: Int
+        get() = prefs.getInt(KEY_DSH_PORT, DEFAULT_DSH_PORT).coerceIn(1, 65535)
+        set(value) = prefs.edit().putInt(KEY_DSH_PORT, value.coerceIn(1, 65535)).apply()
+
+    /** Optional bearer token for authenticating with aidevmob-server / @aidevmob/dsh-plugin. */
+    var dshToken: String?
+        get() = prefs.getString(KEY_DSH_TOKEN, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_DSH_TOKEN, value?.trim().orEmpty()).apply()
+
     companion object {
         const val MIN_FONT_SIZE = 8
         const val MAX_FONT_SIZE = 28
         const val DEFAULT_FONT_SIZE = 13
         const val DEFAULT_TMUX_PREFIX = 'b'
+        const val DEFAULT_DSH_HOST = "127.0.0.1"
+        const val DEFAULT_DSH_PORT = 12541
 
         private const val KEY_FONT_SIZE = "terminalFontSize"
         private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
@@ -76,5 +98,9 @@ class AppSettings(context: Context) {
         private const val KEY_TMUX_PREFIX = "tmuxPrefix"
         private const val KEY_PREVIEW_THEME = "previewTheme"
         private const val KEY_FRPC_KERNEL = "frpcKernel"
+        private const val KEY_DSH_TUNNEL_ID = "dshTunnelId"
+        private const val KEY_DSH_HOST = "dshHost"
+        private const val KEY_DSH_PORT = "dshPort"
+        private const val KEY_DSH_TOKEN = "dshToken"
     }
 }

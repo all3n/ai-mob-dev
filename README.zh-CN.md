@@ -11,6 +11,7 @@
 - **隧道管理**：分两层——「服务器」保存 frps 的地址/端口/token，「隧道」是挂在某台服务器下的 STCP visitor（proxy 名 / secretKey / 本地端口）。同一台 frps 下的多条隧道只需描述一次端点。每条隧道使用独立本地端口，可在设置里选择稳定的 Go 可执行内核或进程内 C++ 预览内核，并单独启停、查看日志。手机上只跑 frpc，不跑 frps
 - **自动打隧道**：连接可关联某条隧道，进入终端时若隧道未启动会自动拉起并等待就绪
 - **终端**：VT100 全功能终端（基于 Termux 的 terminal-view / terminal-emulator），附加功能键行（方向键 ←↓↑→ 长按连发，编码跟随程序的 application cursor 模式，vim / less 里也能用）、断线自动重连（配合 tmux 可无损续接）
+- **项目（DeepSeek Harness 移动端）**：原生 Agent 标签页，可经由 FRPC 隧道或直连查看所有 `deepseek-harness` 项目与会话进度，实时展示思考流与 Markdown 回复（支持折叠长思考过程与工具输出）、发送排队（`queue`）或插话（`steer`）指令、停止运行轮次、处理工具审批，以及带草稿保存的多问题批量问答表单
 - **多语言**：中文 / English，跟随系统，也可以在设置里手动切（Android 13+ 同时接入系统的「应用语言」设置）
 - **设置**：FRPC 内核切换、环境自检（frpc 是否可执行并真的跑一次拿版本、BouncyCastle 是否替换成功、网络、权限、以及有没有连接漏配认证）、全局配置（终端字号、屏幕常亮、启动权限提示、语言）、版本与签名指纹、应用内检查更新与升级、帮助
 
@@ -51,6 +52,32 @@ C++ 预览内核由 Gradle 通过 CMake 自动编译。平台无关的 C API 和
 **为什么叫 `.so`**：Android 10+ 不允许执行应用私有目录下的文件，但作为 native library 打包的文件会在安装时被解压到 `nativeLibraryDir` 并带上可执行权限。配合 `app/build.gradle.kts` 里的 `packaging.jniLibs.useLegacyPackaging = true`（强制 `extractNativeLibs=true`），`ProcessBuilder` 才能真正 exec 它。
 
 目前只打 `arm64-v8a`，所以在常见的 x86_64 模拟器上隧道功能无法使用。
+
+### 本地开发 server
+
+`server/` 是一个独立的 Go 模块，用于让本地项目通过 MCP 上报日志、制品和本地 Web 端口，让手机 App 通过已有的 FRPC 隧道读取这些信息并预览 Web 页面。它不启动也不配置 `frps`/`frpc`，两端 FRPC 配置由使用者负责。
+
+```bash
+cd server
+go run ./cmd/aidevmob-server \
+  --api-addr 127.0.0.1:12541 \
+  --mcp-addr 127.0.0.1:12542 \
+  --dsh-addr 127.0.0.1:12543
+```
+
+本地 MCP 地址是 `http://127.0.0.1:12542/mcp`。项目通过 `register_preview` 通知例如 `test_app` 的 `31234` 端口后，API 会把 `http://127.0.0.1:12541/test_app/31234/` 代理到本机 `127.0.0.1:31234`；只有通过 MCP 登记过的端口会被代理。详细工具、API 和鉴权参数见 `server/README.md`。
+
+### DeepSeek Harness 插件适配 (`dsh-plugin/`)
+
+`dsh-plugin/`（`@aidevmob/dsh-plugin`）用于把本地的 `~/work/deepseek-harness` 与 `ai-mob-dev` 关联起来：
+
+```bash
+./scripts/link_dsh.sh
+```
+
+执行后会在 `~/.dsh/cordis.patch.yml` 注册插件：
+- 在 `127.0.0.1:12543` 提供 `/api/v1/dsh/*` 接口（同时由 `aidevmob-server` 的 `127.0.0.1:12541/api/v1/dsh/*` 自动反向代理），供手机端「项目 (Agent)」标签页查看所有项目（Workspace）与会话最新进度、新建会话、发送 Prompt（排队 `queue` / 插话 `steer`）、停止运行轮次，以及直接响应工具审批（Approval）与 Agent 提问（AskUserQuestion）。
+- 自动将 `aidevmob-server` 的 MCP 地址（`http://127.0.0.1:12542/mcp`）注册进 DeepSeek Harness 的 `mcpManager`。
 
 ### C++ FRPC 预览内核
 

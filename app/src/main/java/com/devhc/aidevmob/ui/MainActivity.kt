@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment = when (item.itemId) {
+                R.id.navAgent -> DshProjectListFragment()
                 R.id.navTunnel -> TunnelListFragment()
                 R.id.navCredential -> CredentialListFragment()
                 R.id.navSettings -> SettingsFragment()

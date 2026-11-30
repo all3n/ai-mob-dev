@@ -1,0 +1,27 @@
+{
+  "name": "@aidevmob/dsh-plugin",
+  "version": "0.1.0",
+  "description": "AiDevMob mobile bridge plugin for DeepSeek Harness: exposes projects, session progress, and live interaction APIs for the ai-mob-dev Android client, and connects aidevmob-server MCP.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/server.test.mjs"
+  }
+}

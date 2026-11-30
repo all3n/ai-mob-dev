@@ -1,0 +1,3 @@
+- insert:
+    - id: aidevmob
+      name: './src/index.js'
