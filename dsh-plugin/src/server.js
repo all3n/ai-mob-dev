@@ -47,6 +47,22 @@ function isAuthorized(req, token) {
   return header === `Bearer ${token}`
 }
 
+function mapErrorStatus(err) {
+  if (typeof err?.statusCode === 'number') return err.statusCode
+  const code = typeof err?.code === 'string' ? err.code : ''
+  if (code.endsWith('/not-found')) return 404
+  if (code.endsWith('/bad-request') || code.includes('/invalid') || code.endsWith('/attachment-invalid') || code.endsWith('/title-invalid')) {
+    return 400
+  }
+  if (code.endsWith('/conflict') || code.endsWith('/agent-busy') || code.endsWith('/steer-unavailable') || code.endsWith('/writer-held')) {
+    return 409
+  }
+  if (code.endsWith('/unavailable') || code.endsWith('/models-unavailable') || code.endsWith('/credentials-unavailable')) {
+    return 503
+  }
+  return 500
+}
+
 /**
  * Create the HTTP server exposing `/api/v1/dsh/*` for the AiDevMob Android client.
  */
@@ -70,7 +86,7 @@ export function createDshMobHttpServer(bridge, { token = '' } = {}) {
         writeJson(res, 405, { error: 'method not allowed' })
         return
       }
-      writeJson(res, 200, { status: 'ok', service: 'aidevmob-dsh-plugin', version: '0.1.0' })
+      writeJson(res, 200, { status: 'ok', service: 'aidevmob-dsh-plugin', version: '0.1.1' })
       return
     }
 
@@ -156,7 +172,7 @@ export function createDshMobHttpServer(bridge, { token = '' } = {}) {
 
       writeJson(res, 404, { error: 'dsh route not found' })
     } catch (err) {
-      const status = typeof err?.statusCode === 'number' ? err.statusCode : 500
+      const status = mapErrorStatus(err)
       writeJson(res, status, { error: err instanceof Error ? err.message : String(err) })
     }
   })

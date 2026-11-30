@@ -438,6 +438,7 @@
     <string name="dsh_action_new_session">新建会话</string>
     <string name="dsh_empty_projects">暂无项目或会话。点击右上角「连接配置」选择隧道或端口，或点击「+」新建会话。</string>
     <string name="dsh_error_load">无法连接 DeepSeek Harness（%1$s）</string>
+    <string name="dsh_error_action">请求失败：%1$s</string>
     <string name="dsh_session_status_running">运行中</string>
     <string name="dsh_session_status_waiting">待交互 (%1$d)</string>
     <string name="dsh_session_status_idle">空闲</string>

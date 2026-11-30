@@ -259,7 +259,7 @@ class DshProjectListFragment : Fragment() {
                     bindingNow.swipeRefresh.isRefreshing = false
                     Toast.makeText(
                         requireContext(),
-                        getString(R.string.dsh_error_load, e.message ?: getString(R.string.error_unknown)),
+                        getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
                         Toast.LENGTH_LONG
                     ).show()
                 }

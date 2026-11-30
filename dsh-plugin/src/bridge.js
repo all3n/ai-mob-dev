@@ -469,6 +469,7 @@ export class DshMobBridge {
     const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
     const agent = agents?.get?.(sessionId)
     if (agent) {
+      if (typeof agent.status === 'string') return agent.status === 'running'
       if (typeof agent.running === 'boolean') return agent.running
       if (typeof agent.isRunning === 'function') return Boolean(agent.isRunning())
     }
@@ -910,7 +911,14 @@ export class DshMobBridge {
 
     const userQuestions = this.ctx?.get?.('userQuestions') ?? this.ctx?.userQuestions
     const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
-    const agent = agents?.get?.(sessionId)
+    const sessionController = this.ctx?.get?.('sessionController') ?? this.ctx?.sessionController
+    let agent = agents?.get?.(sessionId)
+    if (!agent && sessionController && typeof sessionController.resolveAgent === 'function') {
+      const resolved = await sessionController.resolveAgent(sessionId)
+      if (resolved && 'agent' in resolved) {
+        agent = resolved.agent
+      }
+    }
     if (userQuestions && typeof userQuestions.answer === 'function' && agent) {
       const ok = await userQuestions.answer(agent, callId, { answers: validated })
       if (!ok) throw interactionError('Question has already settled; refresh before answering', 409)

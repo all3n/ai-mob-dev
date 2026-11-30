@@ -1,6 +1,6 @@
 {
   "name": "@aidevmob/dsh-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AiDevMob mobile bridge plugin for DeepSeek Harness: exposes projects, session progress, and live interaction APIs for the ai-mob-dev Android client, and connects aidevmob-server MCP.",
   "type": "module",
   "main": "src/index.js",

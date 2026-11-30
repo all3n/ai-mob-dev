@@ -614,7 +614,7 @@ class DshSessionActivity : AppCompatActivity() {
                     binding.editPrompt.setText(text)
                     Toast.makeText(
                         this,
-                        getString(R.string.dsh_error_load, e.message ?: getString(R.string.error_unknown)),
+                        getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -636,7 +636,7 @@ class DshSessionActivity : AppCompatActivity() {
                     binding.buttonStop.isEnabled = true
                     Toast.makeText(
                         this,
-                        getString(R.string.dsh_error_load, e.message ?: getString(R.string.error_unknown)),
+                        getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
                         Toast.LENGTH_SHORT
                     ).show()
                 }

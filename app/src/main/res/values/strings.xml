@@ -451,6 +451,7 @@
     <string name="dsh_action_new_session">New Session</string>
     <string name="dsh_empty_projects">No projects or sessions yet. Tap Configure Endpoint to connect to DeepSeek Harness, or tap + to start a session.</string>
     <string name="dsh_error_load">Could not reach DeepSeek Harness (%1$s)</string>
+    <string name="dsh_error_action">Request failed: %1$s</string>
     <string name="dsh_session_status_running">Running</string>
     <string name="dsh_session_status_waiting">Needs Input (%1$d)</string>
     <string name="dsh_session_status_idle">Idle</string>

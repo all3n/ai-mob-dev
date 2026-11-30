@@ -443,3 +443,69 @@ test('plugin disposal rejects outstanding questions and clears transient state',
   await rejected
   assert.equal(bridge.pendingQuestions.size, 0)
 })
+
+test('reads real agent.status, wakes cold continued-question agents, and maps RemoteError codes to HTTP statuses', async (t) => {
+  const { ctx, agent1 } = createCurrentHostContext()
+  const session1 = agent1.session
+  const realShapeAgent = {
+    id: 'session-1',
+    session: session1,
+    status: 'running',
+    inbox: { nextStep: [], nextTurn: [] },
+  }
+  ctx.agents = {
+    get: (id) => (id === 'session-1' ? realShapeAgent : undefined),
+  }
+  ctx.sessionProjections = {
+    snapshot() {
+      return {
+        values: {
+          userQuestions: {
+            active: [{ callId: 'cold-q', questions: questionBatch, state: 'continued' }],
+          },
+        },
+      }
+    },
+  }
+  let answeredAgent = null
+  ctx.userQuestions = {
+    answer(agent) {
+      answeredAgent = agent
+      return true
+    },
+  }
+  const coldAgent = { id: 'session-cold', session: session1, status: 'idle', inbox: { nextStep: [], nextTurn: [] } }
+  ctx.sessions.get = (id) => (id === 'session-1' || id === 'session-cold' ? session1 : undefined)
+  ctx.sessionController = {
+    async resolveAgent(id) {
+      if (id === 'session-cold') return { agent: coldAgent }
+      return { error: Object.assign(new Error(`session "${id}" not found`), { code: 'session/not-found' }) }
+    },
+    async prompt(request, signal) {
+      signal.throwIfAborted()
+      throw Object.assign(new Error(`session "${request.sessionId}" not found`), { code: 'session/not-found' })
+    },
+  }
+
+  const bridge = new DshMobBridge(ctx)
+  assert.equal((await bridge.getSessionDetail('session-1')).session.running, true)
+  realShapeAgent.status = 'idle'
+  assert.equal((await bridge.getSessionDetail('session-1')).session.running, false)
+
+  await bridge.answerQuestion('session-cold', { callId: 'cold-q', answers: answerBatch })
+  assert.equal(answeredAgent, coldAgent)
+
+  const server = createDshMobHttpServer(bridge)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  t.after(() => server.close())
+
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/dsh/sessions/missing/prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: 'ping', mode: 'queue' }),
+  })
+  assert.equal(res.status, 404)
+  const errJson = await res.json()
+  assert.match(errJson.error, /not found/)
+})
