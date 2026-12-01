@@ -10,7 +10,6 @@ import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextWatcher
-import android.text.method.LinkMovementMethod
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.View
@@ -50,6 +49,7 @@ class DshSessionActivity : AppCompatActivity() {
     private lateinit var apiClient: DshApiClient
     private lateinit var adapter: DshTimelineAdapter
     private lateinit var slashAdapter: DshSlashAdapter
+    private lateinit var markdownStyler: DshMarkdownStyler
     private lateinit var markdownPalette: MarkdownRenderer.Palette
 
     private var sessionId: String = ""
@@ -111,6 +111,7 @@ class DshSessionActivity : AppCompatActivity() {
 
         apiClient = DshApiClient(applicationContext)
 
+        markdownStyler = DshMarkdownStyler(this)
         markdownPalette = MarkdownRenderer.Palette(
             heading = ContextCompat.getColor(this, R.color.brand_primary),
             code = ContextCompat.getColor(this, R.color.brand_on_surface),
@@ -119,7 +120,7 @@ class DshSessionActivity : AppCompatActivity() {
             link = ContextCompat.getColor(this, R.color.brand_primary),
             rule = ContextCompat.getColor(this, R.color.brand_outline)
         )
-        adapter = DshTimelineAdapter(markdownPalette)
+        adapter = DshTimelineAdapter(markdownStyler, markdownPalette)
         binding.recyclerTimeline.layoutManager = LinearLayoutManager(this)
         binding.recyclerTimeline.adapter = adapter
         binding.fastScroll.attachTo(binding.recyclerTimeline)
@@ -787,11 +788,8 @@ class DshSessionActivity : AppCompatActivity() {
 
             if (q.detail.isNotBlank()) {
                 val detailView = TextView(this).apply {
-                    text = MarkdownRenderer.render(q.detail, markdownPalette)
-                    movementMethod = LinkMovementMethod.getInstance()
                     setTextColor(onSecondary)
                     textSize = 12.5f
-                    setTextIsSelectable(true)
                     setBackgroundColor(ContextCompat.getColor(this@DshSessionActivity, R.color.brand_surface))
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                     layoutParams = LinearLayout.LayoutParams(
@@ -802,6 +800,7 @@ class DshSessionActivity : AppCompatActivity() {
                         bottomMargin = dp(4)
                     }
                 }
+                markdownStyler.renderInto(detailView, q.detail)
                 binding.layoutInteractionForm.addView(detailView)
             }
 

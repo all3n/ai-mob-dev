@@ -107,6 +107,13 @@ dependencies {
     // Pull-to-refresh in the file browser, which is the gesture a file list is expected to have.
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
+    // Full CommonMark + GFM rendering (tables, task lists, strikethrough, code blocks, links) for Agent replies.
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-strikethrough:4.6.2")
+    implementation("io.noties.markwon:ext-tables:4.6.2")
+    implementation("io.noties.markwon:ext-tasklist:4.6.2")
+    implementation("io.noties.markwon:linkify:4.6.2")
+
     // SSH transport (SFTP/exec/shell over SSH). Used to attach to the remote tmux session.
     implementation("com.hierynomus:sshj:0.40.0")
 

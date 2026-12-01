@@ -515,4 +515,10 @@
     <string name="dsh_thinking_expanded">Thinking (tap to collapse):\n%1$s</string>
     <string name="dsh_tool_output_collapsed">%1$s\n… (tap to expand)</string>
     <string name="dsh_queue_banner">Queued (%1$d): %2$s</string>
+    <string name="dsh_action_copy">Copy</string>
+    <string name="dsh_action_copy_code">Copy Code</string>
+    <string name="dsh_copy_code_picker_title">Select Code Block to Copy</string>
+    <string name="dsh_copied_reply">Copied to clipboard</string>
+    <string name="dsh_copied_code">Code copied to clipboard</string>
+    <string name="dsh_copied_link">Copied link: %1$s</string>
 </resources>

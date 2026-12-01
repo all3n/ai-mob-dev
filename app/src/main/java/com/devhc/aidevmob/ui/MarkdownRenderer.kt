@@ -137,9 +137,9 @@ object MarkdownRenderer {
                 }
             }
 
-            if (text.startsWith("**", i) || text.startsWith("__", i)) {
+            if (text.startsWith("**", i) || (text.startsWith("__", i) && canOpenUnderscore(text, i))) {
                 val marker = text.substring(i, i + 2)
-                val close = text.indexOf(marker, i + 2)
+                val close = if (marker == "__") findClosingUnderscore(text, i + 2, 2) else text.indexOf(marker, i + 2)
                 if (close > i) {
                     val start = out.length
                     appendInline(out, text.substring(i + 2, close), palette)
@@ -160,8 +160,10 @@ object MarkdownRenderer {
                 }
             }
 
-            if ((text[i] == '*' || text[i] == '_') && i + 1 < text.length && text[i + 1] != text[i]) {
-                val close = text.indexOf(text[i], i + 1)
+            if ((text[i] == '*' || (text[i] == '_' && canOpenUnderscore(text, i))) &&
+                i + 1 < text.length && text[i + 1] != text[i] && !text[i + 1].isWhitespace()
+            ) {
+                val close = if (text[i] == '_') findClosingUnderscore(text, i + 1, 1) else text.indexOf(text[i], i + 1)
                 if (close > i) {
                     val start = out.length
                     appendInline(out, text.substring(i + 1, close), palette)
@@ -191,6 +193,25 @@ object MarkdownRenderer {
             out.append(text[i])
             i++
         }
+    }
+
+    private fun canOpenUnderscore(text: String, index: Int): Boolean =
+        index == 0 || !text[index - 1].isLetterOrDigit()
+
+    private fun findClosingUnderscore(text: String, fromIndex: Int, markerLen: Int): Int {
+        val marker = "_".repeat(markerLen)
+        var pos = text.indexOf(marker, fromIndex)
+        while (pos >= 0) {
+            val after = pos + markerLen
+            val precededBySpace = pos > 0 && text[pos - 1].isWhitespace()
+            val followedByWordOrUnderscore =
+                after < text.length && (text[after].isLetterOrDigit() || text[after] == '_')
+            if (!precededBySpace && !followedByWordOrUnderscore) {
+                return pos
+            }
+            pos = text.indexOf(marker, pos + 1)
+        }
+        return -1
     }
 
     private const val SPAN = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE

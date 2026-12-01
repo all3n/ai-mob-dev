@@ -422,4 +422,64 @@ class DshIntegrationTest {
         assertEquals("Write outside workspace", detail.pendingApprovals[0].localizedReason("fr"))
         assertTrue(detail.pendingApprovals[0].arguments.contains("rm -rf /tmp/x"))
     }
+
+    @Test
+    fun parsesFullGfmMarkdownTablesCodeBlocksTaskListsAndSnakeCase() {
+        val assistantReply = """
+            ## 修改概览
+
+            已更新变量 my_var_name_v2 与 snake_case_identifier（不应误识别为斜体），并支持 **加粗**、*斜体* 与 ~~废弃接口~~。
+
+            | 模块 | 状态 | 备注 |
+            | --- | --- | --- |
+            | Android UI | 已完成 | 支持 `Markwon` 表格 |
+            | DSH Plugin | 已验证 | [bridge.js](file:///work/dsh-plugin/src/bridge.js) |
+
+            > 注意：流式输出未闭合代码块也能正常解析
+
+            - [x] 支持 GFM 表格与任务列表
+            - [ ] 待真机体验
+
+            ```kotlin
+            val endpoint = "http://127.0.0.1:12543"
+            println(endpoint)
+            ```
+
+            ```bash
+            ./gradlew :app:assembleRelease
+            ```
+        """.trimIndent()
+
+        val summary = DshMarkdownParser.inspectFeatures(assistantReply)
+        assertEquals(1, summary.headingCount)
+        assertEquals(1, summary.tableCount)
+        assertEquals(3, summary.tableRowCount)
+        assertEquals(9, summary.tableCellCount)
+        assertEquals(2, summary.taskListCount)
+        assertEquals(1, summary.checkedTaskCount)
+        assertEquals(2, summary.codeBlockCount)
+        assertEquals(1, summary.inlineCodeCount)
+        assertEquals(1, summary.linkCount)
+        // Only "*斜体*" is italic; snake_case_identifier and my_var_name_v2 remain untouched!
+        assertEquals(1, summary.emphasisCount)
+        assertEquals(1, summary.strongEmphasisCount)
+        assertEquals(1, summary.strikethroughCount)
+        assertEquals(1, summary.blockQuoteCount)
+        assertTrue(summary.plainText.contains("my_var_name_v2"))
+        assertTrue(summary.plainText.contains("snake_case_identifier"))
+
+        val blocks = DshMarkdownParser.extractCodeBlocks(assistantReply)
+        assertEquals(2, blocks.size)
+        assertEquals("kotlin", blocks[0].language)
+        assertTrue(blocks[0].code.contains("127.0.0.1:12543"))
+        assertEquals("bash", blocks[1].language)
+        assertEquals("./gradlew :app:assembleRelease", blocks[1].code)
+
+        // Streaming partial fenced code block without closing ```
+        val streamingPartial = "正在生成代码：\n```python\ndef hello_world():\n    return 42"
+        val streamingBlocks = DshMarkdownParser.extractCodeBlocks(streamingPartial)
+        assertEquals(1, streamingBlocks.size)
+        assertEquals("python", streamingBlocks[0].language)
+        assertTrue(streamingBlocks[0].code.contains("def hello_world():"))
+    }
 }
