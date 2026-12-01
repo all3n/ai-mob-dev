@@ -23,13 +23,14 @@ data class DshSessionSummary(
 data class DshTimelineItem(
     val seq: Int,
     val timestamp: Long,
-    val kind: String, // "user_message", "assistant_message", "tool_call", "tool_result", "error"
+    val kind: String, // "user_message", "assistant_message", "tool_call", "tool_result", "command", "error"
     val role: String,
     val text: String = "",
     val thinking: String = "",
     val interrupted: Boolean = false,
     val callId: String = "",
     val toolName: String = "",
+    val commandName: String = "",
     val arguments: String = "",
     val status: String = "",
     val resultText: String = "",
@@ -47,8 +48,24 @@ data class DshPendingApproval(
     val toolName: String,
     val callId: String?,
     val reason: String?,
+    val displayReason: Map<String, String> = emptyMap(),
+    val arguments: String = "",
     val createdAt: Long
-)
+) {
+    fun localizedReason(languageTag: String): String? {
+        val normalized = languageTag.trim().lowercase()
+        val primary = normalized.substringBefore('-').substringBefore('_')
+        displayReason[normalized]?.takeIf { it.isNotBlank() }?.let { return it }
+        if (primary.isNotEmpty()) {
+            displayReason[primary]?.takeIf { it.isNotBlank() }?.let { return it }
+            displayReason.entries.firstOrNull { (k, v) ->
+                v.isNotBlank() && k.lowercase().startsWith(primary)
+            }?.value?.let { return it }
+        }
+        displayReason["en"]?.takeIf { it.isNotBlank() }?.let { return it }
+        return reason?.takeIf { it.isNotBlank() }
+    }
+}
 
 data class DshQuestionOption(
     val label: String,
@@ -119,6 +136,57 @@ data class DshActiveStream(
     val updatedAt: Long
 )
 
+data class DshPlanModeState(
+    val available: Boolean = false,
+    val active: Boolean = false,
+    val pending: Boolean = false
+)
+
+data class DshPermissionOption(
+    val value: String,
+    val name: String,
+    val description: String = ""
+)
+
+data class DshPermissionCatalog(
+    val options: List<DshPermissionOption>,
+    val defaultPreset: String,
+    val currentValue: String
+)
+
+data class DshSlashEntry(
+    val kind: String, // "command" | "skill"
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val description: String = "",
+    val inputHint: String? = null
+) {
+    val isCommand: Boolean get() = kind == "command"
+    val executesImmediatelyOnTap: Boolean get() = isCommand && inputHint.isNullOrBlank()
+}
+
+data class DshSessionCapabilities(
+    val commands: List<DshSlashEntry>,
+    val skills: List<DshSlashEntry>,
+    val permissionCatalog: DshPermissionCatalog?,
+    val planMode: DshPlanModeState
+) {
+    fun allSlashEntries(): List<DshSlashEntry> = commands + skills
+}
+
+data class DshCommandExecutionResult(
+    val commandId: String,
+    val commandName: String,
+    val isError: Boolean,
+    val text: String
+)
+
+data class DshModeUpdateResult(
+    val permissionPreset: String?,
+    val planMode: DshPlanModeState,
+    val planOutcome: String? = null
+)
+
 data class DshSessionDetail(
     val sessionId: String,
     val title: String,
@@ -127,6 +195,8 @@ data class DshSessionDetail(
     val updatedAt: Long,
     val running: Boolean,
     val cursor: Int,
+    val permissionPreset: String? = null,
+    val planMode: DshPlanModeState = DshPlanModeState(),
     val items: List<DshTimelineItem>,
     val activeStream: DshActiveStream?,
     val queue: List<DshQueuedMessage>,

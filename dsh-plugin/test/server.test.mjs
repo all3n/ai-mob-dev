@@ -509,3 +509,316 @@ test('reads real agent.status, wakes cold continued-question agents, and maps Re
   const errJson = await res.json()
   assert.match(errJson.error, /not found/)
 })
+
+test('prepends approval/question listeners ahead of desktop listeners and enriches approval arguments', async () => {
+  const { ctx, agent1 } = createMockDshContext()
+  const orderedHandlers = new Map()
+  ctx.on = (eventName, handler, options = {}) => {
+    const list = orderedHandlers.get(eventName) ?? []
+    if (options?.prepend) list.unshift(handler)
+    else list.push(handler)
+    orderedHandlers.set(eventName, list)
+  }
+  ctx.runWaterfall = (eventName, req) => {
+    const list = orderedHandlers.get(eventName) ?? []
+    let idx = 0
+    const dispatch = () => {
+      if (idx >= list.length) return Promise.resolve('unavailable')
+      const fn = list[idx++]
+      return fn(req, dispatch)
+    }
+    return dispatch()
+  }
+
+  // Simulate Desktop UI registering BEFORE aidevmob and blocking forever without calling next()
+  ctx.on('approval/request', () => new Promise(() => {}))
+  ctx.on('user-questions/request', () => new Promise(() => {}))
+
+  // Add a pending tool/call on session-1 so approval can correlate its arguments
+  agent1.session.snapshotEvents().push({
+    seq: 7,
+    time: 1700000008000,
+    type: 'tool/call',
+    data: {
+      callId: 'call-rm',
+      name: 'bash',
+      arguments: JSON.stringify({ command: 'rm -rf /tmp/build-cache' }),
+    },
+  })
+
+  const bridge = new DshMobBridge(ctx)
+
+  const approvalOutcomePromise = ctx.runWaterfall('approval/request', {
+    agent: agent1,
+    toolName: 'bash',
+    callId: 'call-rm',
+    reason: 'Write outside workspace',
+    displayReason: { en: 'Write outside workspace', zh: '写入工作区外目录' },
+  })
+
+  const detail = await bridge.getSessionDetail('session-1')
+  assert.equal(detail.pendingApprovals.length, 1)
+  assert.equal(detail.pendingApprovals[0].callId, 'call-rm')
+  assert.match(detail.pendingApprovals[0].arguments, /rm -rf \/tmp\/build-cache/)
+  assert.equal(detail.pendingApprovals[0].displayReason.zh, '写入工作区外目录')
+
+  await bridge.decideApproval('session-1', {
+    approvalId: detail.pendingApprovals[0].id,
+    decision: 'allowed-once',
+  })
+  assert.equal(await approvalOutcomePromise, 'allowed-once')
+
+  // Also verify user-questions/request is prepended ahead of the hanging desktop listener
+  const qPromise = ctx.runWaterfall('user-questions/request', {
+    agent: agent1,
+    wait: { callId: 'q-prep' },
+    questions: [{ id: 'q1', question: 'Proceed?', options: [{ label: 'Yes' }] }],
+  })
+  const qDetail = await bridge.getSessionDetail('session-1')
+  assert.equal(qDetail.pendingQuestions.length, 1)
+  await bridge.answerQuestion('session-1', {
+    callId: 'q-prep',
+    answers: [{ id: 'q1', selected: ['Yes'] }],
+  })
+  assert.deepEqual(await qPromise, { answers: [{ id: 'q1', selected: ['Yes'] }] })
+})
+
+test('exposes capabilities, executes slash commands + Chinese aliases, folds command events, and switches modes', async (t) => {
+  const { ctx, agent1 } = createMockDshContext()
+  const events = agent1.session.snapshotEvents()
+  let currentPreset = 'workspace-write'
+  let currentApprovalPolicy = 'ask'
+  let planActive = false
+  const policyChanges = []
+
+  const commandDefs = [
+    {
+      definitionId: '@deepseek-ai/dsh-command-compact',
+      name: 'compact',
+      description: 'Compact older conversation history',
+      async handler() {
+        return { kind: 'success', text: 'Compacted 6 history items (~1200 tokens).' }
+      },
+    },
+    {
+      definitionId: '@deepseek-ai/dsh-plan-mode',
+      name: 'plan',
+      description: 'Enter or leave plan mode',
+      input: { hint: '[off|message]' },
+      async handler({ rawInput }) {
+        planActive = rawInput.trim() !== 'off'
+        return { kind: 'success', text: planActive ? 'Plan mode on.' : 'Plan mode off.' }
+      },
+    },
+    {
+      definitionId: '@deepseek-ai/dsh-permission-presets',
+      name: 'permission',
+      description: 'Switch the permission preset',
+      input: { hint: '<preset>' },
+      async handler({ rawInput }) {
+        currentPreset = rawInput.trim()
+        return { kind: 'success', text: `preset ${currentPreset}` }
+      },
+    },
+  ]
+
+  ctx.commands = {
+    list() {
+      return commandDefs.map(({ definitionId, name, description, input }) => ({
+        definitionId,
+        name,
+        description,
+        ...(input ? { input } : {}),
+      }))
+    },
+    async execute(agent, line) {
+      const m = /^\/([a-z][a-z0-9_-]*)(.*)$/s.exec(line)
+      if (!m) return undefined
+      const def = commandDefs.find(d => d.name === m[1])
+      if (!def) return undefined
+      const commandId = `cmd-${events.length}`
+      events.push({
+        seq: events.length,
+        time: Date.now(),
+        type: 'command/run',
+        data: { commandId, name: def.name, args: m[2], source: { kind: 'user' } },
+      })
+      const result = await def.handler({ agent, rawInput: m[2] })
+      events.push({
+        seq: events.length,
+        time: Date.now(),
+        type: 'command/done',
+        data: { commandId, kind: result.kind, text: result.text },
+      })
+      return { commandId, result }
+    },
+  }
+
+  ctx.sessionSkillCatalog = {
+    async list() {
+      return {
+        skills: [
+          { name: 'dsh-doc', description: 'DeepSeek Harness docs', whenToUse: 'When inspecting dsh', modelInvocable: true },
+        ],
+      }
+    },
+  }
+
+  const presetSpecs = {
+    'workspace-write': {
+      sandbox: 'workspace-write',
+      approval: 'ask',
+      name: 'workspace-write',
+      description: 'Write inside workspace; wider retries require approval.',
+    },
+    'danger-full-access': {
+      sandbox: 'danger-full-access',
+      approval: 'never',
+      name: 'danger-full-access',
+      description: 'Full access without approval prompts.',
+    },
+  }
+
+  ctx.approval = {
+    setPolicy(agent, policy) {
+      currentApprovalPolicy = policy
+      policyChanges.push([agent.id, policy])
+    },
+  }
+
+  ctx.permissionPresets = {
+    names: Object.keys(presetSpecs),
+    catalog() {
+      return {
+        options: Object.entries(presetSpecs).map(([value, s]) => ({
+          value,
+          name: s.name,
+          description: s.description,
+        })),
+        defaultOptions: [],
+        defaultPreset: 'workspace-write',
+      }
+    },
+    current() {
+      return currentPreset
+    },
+    resolve(name) {
+      if (!presetSpecs[name]) throw new Error(`unknown preset "${name}"`)
+      return presetSpecs[name]
+    },
+    set(_session, name) {
+      if (!presetSpecs[name]) throw new Error(`unknown preset "${name}"`)
+      currentPreset = name
+    },
+  }
+
+  ctx.planMode = {
+    get() {
+      return { active: planActive }
+    },
+    set(_agent, active) {
+      planActive = Boolean(active)
+      return 'committed'
+    },
+  }
+
+  const bridge = new DshMobBridge(ctx)
+  const server = createDshMobHttpServer(bridge)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const baseUrl = `http://127.0.0.1:${port}`
+  t.after(() => server.close())
+
+  // 1. Capabilities endpoint
+  const capRes = await fetch(`${baseUrl}/api/v1/dsh/sessions/session-1/capabilities`)
+  assert.equal(capRes.status, 200)
+  const caps = await capRes.json()
+  assert.equal(caps.commands.length, 3)
+  const planCmd = caps.commands.find(c => c.name === 'plan')
+  assert.ok(planCmd.aliases.includes('计划'))
+  assert.equal(planCmd.inputHint, '[off|message]')
+  assert.equal(caps.skills.length, 1)
+  assert.equal(caps.skills[0].name, 'dsh-doc')
+  assert.equal(caps.permissionCatalog.currentValue, 'workspace-write')
+  assert.equal(caps.permissionCatalog.options.length, 2)
+  assert.deepEqual(caps.planMode, { available: true, active: false, pending: false })
+
+  // 2. Execute /compact via /command and Chinese alias /计划 via /prompt
+  const cmdRes = await fetch(`${baseUrl}/api/v1/dsh/sessions/session-1/command`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ line: '/compact' }),
+  })
+  assert.equal(cmdRes.status, 200)
+  const cmdJson = await cmdRes.json()
+  assert.equal(cmdJson.executed, true)
+  assert.match(cmdJson.result.text, /Compacted 6/)
+
+  const aliasPromptRes = await fetch(`${baseUrl}/api/v1/dsh/sessions/session-1/prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: '/计划', mode: 'queue' }),
+  })
+  assert.equal(aliasPromptRes.status, 200)
+  assert.equal(planActive, true)
+  // Registered slash command must NOT be forwarded as a raw LLM user message
+  assert.equal(agent1.prompts.length, 0)
+
+  // Skill invocation (/dsh-doc ...) SHOULD go to the model prompt
+  const skillPromptRes = await fetch(`${baseUrl}/api/v1/dsh/sessions/session-1/prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: '/dsh-doc explain hooks', mode: 'queue' }),
+  })
+  assert.equal(skillPromptRes.status, 200)
+  assert.equal(agent1.prompts.length, 1)
+
+  // 3. Mode switching endpoint
+  const modeRes = await fetch(`${baseUrl}/api/v1/dsh/sessions/session-1/mode`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ permissionPreset: 'danger-full-access', planMode: false }),
+  })
+  assert.equal(modeRes.status, 200)
+  const modeJson = await modeRes.json()
+  assert.equal(modeJson.permissionPreset, 'danger-full-access')
+  assert.equal(currentApprovalPolicy, 'never')
+  assert.deepEqual(policyChanges, [['session-1', 'never']])
+  assert.equal(modeJson.planMode.active, false)
+
+  // 4. Session detail includes mode state and folded command items
+  const detail = await (await fetch(`${baseUrl}/api/v1/dsh/sessions/session-1`)).json()
+  assert.equal(detail.session.permissionPreset, 'danger-full-access')
+  assert.equal(detail.session.planMode.active, false)
+  const commandItems = detail.items.filter(item => item.kind === 'command')
+  assert.equal(commandItems.length, 2)
+  assert.equal(commandItems[0].commandName, 'compact')
+  assert.match(commandItems[0].resultText, /Compacted 6/)
+})
+
+test('never triggers Cordis uninjected property Proxy traps when optional services are absent', async () => {
+  const { ctx } = createMockDshContext()
+  const strictProxy = new Proxy(ctx, {
+    get(target, prop, receiver) {
+      if (prop === 'get') {
+        return (key) => Reflect.get(target, key)
+      }
+      if (prop === 'on' || prop === 'effect') {
+        const fn = Reflect.get(target, prop)
+        return typeof fn === 'function' ? fn.bind(target) : undefined
+      }
+      throw new Error(`cannot get property "${String(prop)}" without inject`)
+    },
+  })
+  const bridge = new DshMobBridge(strictProxy)
+  const caps = await bridge.getSessionCapabilities('session-1')
+  assert.deepEqual(caps.commands, [])
+  assert.deepEqual(caps.skills, [])
+  assert.equal(caps.permissionCatalog, null)
+  assert.equal(caps.planMode.available, false)
+
+  const detail = await bridge.getSessionDetail('session-1')
+  assert.equal(detail.session.sessionId, 'session-1')
+  assert.equal(detail.session.permissionPreset, null)
+  assert.equal(detail.session.planMode.available, false)
+})

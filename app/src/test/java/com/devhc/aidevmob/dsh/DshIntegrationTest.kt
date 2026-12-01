@@ -307,4 +307,119 @@ class DshIntegrationTest {
             serverSocket.close()
         }
     }
+
+    @Test
+    fun parseCapabilitiesModesApprovalsAndMatchSlashSuggestions() {
+        val capRaw = JSONObject(
+            """
+            {
+              "commands": [
+                {
+                  "name": "compact",
+                  "aliases": ["压缩"],
+                  "description": "Compact older conversation history",
+                  "inputHint": null
+                },
+                {
+                  "name": "plan",
+                  "aliases": ["计划"],
+                  "description": "Enter or leave plan mode",
+                  "inputHint": "[off|message]"
+                }
+              ],
+              "skills": [
+                {
+                  "name": "dsh-doc",
+                  "description": "DeepSeek Harness documentation",
+                  "whenToUse": "Inspecting host architecture"
+                }
+              ],
+              "permissionCatalog": {
+                "options": [
+                  { "value": "workspace-write", "name": "workspace-write", "description": "Workspace write + ask" },
+                  { "value": "danger-full-access", "name": "danger-full-access", "description": "Full access" }
+                ],
+                "defaultPreset": "workspace-write",
+                "currentValue": "workspace-write"
+              },
+              "planMode": {
+                "available": true,
+                "active": true,
+                "pending": true
+              }
+            }
+            """.trimIndent()
+        )
+
+        val caps = DshJsonCodec.parseCapabilities(capRaw)
+        assertEquals(2, caps.commands.size)
+        assertEquals(1, caps.skills.size)
+        assertEquals("workspace-write", caps.permissionCatalog?.currentValue)
+        assertTrue(caps.planMode.available)
+        assertTrue(caps.planMode.active)
+        assertTrue(caps.planMode.pending)
+
+        val entries = caps.allSlashEntries()
+        assertEquals(3, DshSlashMatcher.filter("/", entries).size)
+        assertEquals(listOf("compact"), DshSlashMatcher.filter("/压", entries).map { it.name })
+        assertEquals(listOf("plan"), DshSlashMatcher.filter("/pl", entries).map { it.name })
+        assertEquals(listOf("dsh-doc"), DshSlashMatcher.filter("/dsh", entries).map { it.name })
+        // Once arguments follow "/plan ", popup hides
+        assertTrue(DshSlashMatcher.filter("/plan refactor UI", entries).isEmpty())
+
+        val compactEntry = caps.commands.first { it.name == "compact" }
+        val planEntry = caps.commands.first { it.name == "plan" }
+        assertTrue(compactEntry.executesImmediatelyOnTap)
+        assertFalse(planEntry.executesImmediatelyOnTap)
+        assertEquals("/plan ", DshSlashMatcher.replacementText(planEntry))
+
+        val detailRaw = JSONObject(
+            """
+            {
+              "session": {
+                "sessionId": "s1",
+                "title": "Test",
+                "cwd": "/tmp",
+                "running": false,
+                "cursor": 2,
+                "permissionPreset": "danger-full-access",
+                "planMode": { "available": true, "active": false, "pending": false }
+              },
+              "items": [
+                {
+                  "seq": 1,
+                  "timestamp": 100,
+                  "kind": "command",
+                  "role": "system",
+                  "callId": "cmd-1",
+                  "toolName": "/compact",
+                  "status": "completed",
+                  "resultText": "Compacted 5 items",
+                  "isError": false
+                }
+              ],
+              "pendingApprovals": [
+                {
+                  "id": "ap-1",
+                  "toolName": "bash",
+                  "callId": "call-1",
+                  "reason": "Write outside workspace",
+                  "displayReason": { "en": "Write outside workspace", "zh": "写入工作区外部路径" },
+                  "arguments": "{\"command\":\"rm -rf /tmp/x\"}",
+                  "createdAt": 120
+                }
+              ],
+              "pendingQuestions": []
+            }
+            """.trimIndent()
+        )
+        val detail = DshJsonCodec.parseSessionDetail("s1", detailRaw)
+        assertEquals("danger-full-access", detail.permissionPreset)
+        assertFalse(detail.planMode.active)
+        assertEquals("command", detail.items[0].kind)
+        assertEquals("Compacted 5 items", detail.items[0].resultText)
+        assertEquals("写入工作区外部路径", detail.pendingApprovals[0].localizedReason("zh-CN"))
+        assertEquals("Write outside workspace", detail.pendingApprovals[0].localizedReason("fr"))
+        assertTrue(detail.pendingApprovals[0].arguments.contains("rm -rf /tmp/x"))
+    }
 }

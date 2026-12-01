@@ -41,6 +41,103 @@ object DshJsonCodec {
         return projects
     }
 
+    fun parsePlanMode(obj: JSONObject?): DshPlanModeState {
+        if (obj == null) return DshPlanModeState()
+        return DshPlanModeState(
+            available = obj.optBoolean("available", false),
+            active = obj.optBoolean("active", false),
+            pending = obj.optBoolean("pending", false)
+        )
+    }
+
+    fun parseCapabilities(obj: JSONObject): DshSessionCapabilities {
+        val commandsArr = obj.optJSONArray("commands") ?: JSONArray()
+        val commands = ArrayList<DshSlashEntry>(commandsArr.length())
+        for (i in 0 until commandsArr.length()) {
+            val cObj = commandsArr.optJSONObject(i) ?: continue
+            val aliasesArr = cObj.optJSONArray("aliases") ?: JSONArray()
+            val aliases = ArrayList<String>(aliasesArr.length())
+            for (j in 0 until aliasesArr.length()) {
+                val a = aliasesArr.optString(j)
+                if (a.isNotBlank()) aliases.add(a)
+            }
+            val hint = if (cObj.isNull("inputHint")) null else cObj.optString("inputHint").takeIf { it.isNotBlank() }
+            commands.add(
+                DshSlashEntry(
+                    kind = "command",
+                    name = cObj.optString("name"),
+                    aliases = aliases,
+                    description = cObj.optString("description", ""),
+                    inputHint = hint
+                )
+            )
+        }
+
+        val skillsArr = obj.optJSONArray("skills") ?: JSONArray()
+        val skills = ArrayList<DshSlashEntry>(skillsArr.length())
+        for (i in 0 until skillsArr.length()) {
+            val skObj = skillsArr.optJSONObject(i) ?: continue
+            skills.add(
+                DshSlashEntry(
+                    kind = "skill",
+                    name = skObj.optString("name"),
+                    description = skObj.optString("description", ""),
+                    inputHint = skObj.optString("whenToUse").takeIf { it.isNotBlank() }
+                )
+            )
+        }
+
+        val catObj = obj.optJSONObject("permissionCatalog")
+        val permissionCatalog = if (catObj != null) {
+            val optsArr = catObj.optJSONArray("options") ?: JSONArray()
+            val opts = ArrayList<DshPermissionOption>(optsArr.length())
+            for (i in 0 until optsArr.length()) {
+                val oObj = optsArr.optJSONObject(i) ?: continue
+                opts.add(
+                    DshPermissionOption(
+                        value = oObj.optString("value"),
+                        name = oObj.optString("name", oObj.optString("value")),
+                        description = oObj.optString("description", "")
+                    )
+                )
+            }
+            DshPermissionCatalog(
+                options = opts,
+                defaultPreset = catObj.optString("defaultPreset", ""),
+                currentValue = catObj.optString("currentValue", catObj.optString("defaultPreset", ""))
+            )
+        } else {
+            null
+        }
+
+        return DshSessionCapabilities(
+            commands = commands,
+            skills = skills,
+            permissionCatalog = permissionCatalog,
+            planMode = parsePlanMode(obj.optJSONObject("planMode"))
+        )
+    }
+
+    fun parseCommandExecutionResult(obj: JSONObject): DshCommandExecutionResult {
+        val resObj = obj.optJSONObject("result") ?: JSONObject()
+        return DshCommandExecutionResult(
+            commandId = obj.optString("commandId", ""),
+            commandName = obj.optString("commandName", ""),
+            isError = resObj.optString("kind") == "error",
+            text = resObj.optString("text", "")
+        )
+    }
+
+    fun parseModeUpdateResult(obj: JSONObject): DshModeUpdateResult {
+        val preset = if (obj.isNull("permissionPreset")) null else obj.optString("permissionPreset").takeIf { it.isNotBlank() }
+        val outcome = if (obj.isNull("planOutcome")) null else obj.optString("planOutcome").takeIf { it.isNotBlank() }
+        return DshModeUpdateResult(
+            permissionPreset = preset,
+            planMode = parsePlanMode(obj.optJSONObject("planMode")),
+            planOutcome = outcome
+        )
+    }
+
     fun parseSessionDetail(fallbackSessionId: String, obj: JSONObject): DshSessionDetail {
         val sObj = obj.optJSONObject("session") ?: JSONObject()
 
@@ -59,6 +156,7 @@ object DshJsonCodec {
                     interrupted = itemObj.optBoolean("interrupted", false),
                     callId = itemObj.optString("callId", ""),
                     toolName = itemObj.optString("toolName", ""),
+                    commandName = itemObj.optString("commandName", ""),
                     arguments = itemObj.optString("arguments", ""),
                     status = itemObj.optString("status", ""),
                     resultText = itemObj.optString("resultText", ""),
@@ -95,12 +193,24 @@ object DshJsonCodec {
         val approvals = ArrayList<DshPendingApproval>(approvalsArr.length())
         for (i in 0 until approvalsArr.length()) {
             val aObj = approvalsArr.optJSONObject(i) ?: continue
+            val displayObj = aObj.optJSONObject("displayReason")
+            val displayMap = LinkedHashMap<String, String>()
+            if (displayObj != null) {
+                val keys = displayObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val v = displayObj.optString(key)
+                    if (v.isNotBlank()) displayMap[key] = v
+                }
+            }
             approvals.add(
                 DshPendingApproval(
                     id = aObj.optString("id"),
                     toolName = aObj.optString("toolName", "tool"),
                     callId = aObj.optString("callId").takeIf { it.isNotBlank() },
                     reason = aObj.optString("reason").takeIf { it.isNotBlank() },
+                    displayReason = displayMap,
+                    arguments = aObj.optString("arguments", ""),
                     createdAt = aObj.optLong("createdAt", 0L)
                 )
             )
@@ -162,6 +272,12 @@ object DshJsonCodec {
             )
         }
 
+        val permissionPreset = if (sObj.isNull("permissionPreset")) {
+            null
+        } else {
+            sObj.optString("permissionPreset").takeIf { it.isNotBlank() }
+        }
+
         return DshSessionDetail(
             sessionId = sObj.optString("sessionId", fallbackSessionId),
             title = sObj.optString("title", "Session"),
@@ -170,6 +286,8 @@ object DshJsonCodec {
             updatedAt = sObj.optLong("updatedAt", 0L),
             running = sObj.optBoolean("running", false),
             cursor = sObj.optInt("cursor", -1),
+            permissionPreset = permissionPreset,
+            planMode = parsePlanMode(sObj.optJSONObject("planMode")),
             items = items,
             activeStream = activeStream,
             queue = queue,

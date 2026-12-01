@@ -94,6 +94,36 @@ class DshApiClient(
         requestJson("POST", "/api/v1/dsh/sessions/$encoded/approval", body)
     }
 
+    fun getSessionCapabilities(sessionId: String): DshSessionCapabilities {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val obj = requestJson("GET", "/api/v1/dsh/sessions/$encoded/capabilities", null)
+        return DshJsonCodec.parseCapabilities(obj)
+    }
+
+    fun executeCommand(sessionId: String, line: String): DshCommandExecutionResult {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val body = JSONObject().put("line", line)
+        val obj = requestJson("POST", "/api/v1/dsh/sessions/$encoded/command", body)
+        return DshJsonCodec.parseCommandExecutionResult(obj)
+    }
+
+    fun setSessionMode(
+        sessionId: String,
+        permissionPreset: String? = null,
+        planMode: Boolean? = null
+    ): DshModeUpdateResult {
+        val encoded = URLEncoder.encode(sessionId, "UTF-8")
+        val body = JSONObject()
+        if (!permissionPreset.isNullOrBlank()) {
+            body.put("permissionPreset", permissionPreset)
+        }
+        if (planMode != null) {
+            body.put("planMode", planMode)
+        }
+        val obj = requestJson("POST", "/api/v1/dsh/sessions/$encoded/mode", body)
+        return DshJsonCodec.parseModeUpdateResult(obj)
+    }
+
     fun answerQuestions(sessionId: String, callId: String, answers: List<DshQuestionAnswer>) {
         val encoded = URLEncoder.encode(sessionId, "UTF-8")
         val body = DshJsonCodec.encodeQuestionAnswerRequest(callId, answers)

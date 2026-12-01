@@ -1,5 +1,7 @@
 package com.devhc.aidevmob.ui
 
+import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +16,7 @@ import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -26,13 +29,19 @@ import com.devhc.aidevmob.databinding.ActivityDshSessionBinding
 import com.devhc.aidevmob.dsh.DshApiClient
 import com.devhc.aidevmob.dsh.DshPendingApproval
 import com.devhc.aidevmob.dsh.DshPendingQuestion
+import com.devhc.aidevmob.dsh.DshPermissionOption
+import com.devhc.aidevmob.dsh.DshPlanModeState
 import com.devhc.aidevmob.dsh.DshQuestionDraftStore
-import com.devhc.aidevmob.dsh.DshQuestionItem
 import com.devhc.aidevmob.dsh.DshQuestionOption
+import com.devhc.aidevmob.dsh.DshSessionCapabilities
 import com.devhc.aidevmob.dsh.DshSessionDetail
+import com.devhc.aidevmob.dsh.DshSlashEntry
+import com.devhc.aidevmob.dsh.DshSlashMatcher
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.radiobutton.MaterialRadioButton
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 class DshSessionActivity : AppCompatActivity() {
@@ -40,12 +49,19 @@ class DshSessionActivity : AppCompatActivity() {
     private lateinit var binding: ActivityDshSessionBinding
     private lateinit var apiClient: DshApiClient
     private lateinit var adapter: DshTimelineAdapter
+    private lateinit var slashAdapter: DshSlashAdapter
     private lateinit var markdownPalette: MarkdownRenderer.Palette
 
     private var sessionId: String = ""
     private var lastItemCount: Int = 0
     private var lastStreamLength: Int = 0
     private var isRunning: Boolean = false
+
+    private var capabilities: DshSessionCapabilities? = null
+    private var currentPermissionPreset: String? = null
+    private var currentPlanMode: DshPlanModeState = DshPlanModeState()
+    private var isUpdatingMode: Boolean = false
+    private var suppressSlashPopupOnce: Boolean = false
 
     private var draftStore = DshQuestionDraftStore()
     private var standaloneError: String? = null
@@ -108,7 +124,36 @@ class DshSessionActivity : AppCompatActivity() {
         binding.recyclerTimeline.adapter = adapter
         binding.fastScroll.attachTo(binding.recyclerTimeline)
 
+        slashAdapter = DshSlashAdapter(onSelect = ::onSlashSuggestionPicked)
+        binding.recyclerSlashSuggestions.layoutManager = LinearLayoutManager(this)
+        binding.recyclerSlashSuggestions.adapter = slashAdapter
+
         binding.buttonBack.setOnClickListener { finish() }
+
+        binding.buttonPermissionMode.setOnClickListener {
+            showPermissionModeDialog()
+        }
+
+        binding.buttonPlanMode.setOnClickListener {
+            togglePlanMode()
+        }
+
+        binding.buttonSlash.setOnClickListener {
+            onSlashButtonClicked()
+        }
+
+        binding.editPrompt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (suppressSlashPopupOnce) {
+                    suppressSlashPopupOnce = false
+                    binding.cardSlashPopup.visibility = View.GONE
+                    return
+                }
+                updateSlashPopup(s?.toString().orEmpty())
+            }
+        })
 
         binding.buttonDismissError.setOnClickListener {
             draftStore.clearError()
@@ -122,6 +167,7 @@ class DshSessionActivity : AppCompatActivity() {
         }
 
         binding.swipeRefresh.setOnRefreshListener {
+            loadCapabilities()
             loadSessionDetail(showSpinner = true)
         }
 
@@ -149,6 +195,7 @@ class DshSessionActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         polling = true
+        loadCapabilities()
         loadSessionDetail(showSpinner = lastItemCount == 0)
         mainHandler.removeCallbacks(pollRunnable)
         mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
@@ -165,6 +212,27 @@ class DshSessionActivity : AppCompatActivity() {
         polling = false
         mainHandler.removeCallbacks(pollRunnable)
         executor.shutdownNow()
+    }
+
+    private fun loadCapabilities() {
+        executor.execute {
+            try {
+                val caps = apiClient.getSessionCapabilities(sessionId)
+                mainHandler.post {
+                    capabilities = caps
+                    if (currentPermissionPreset == null) {
+                        currentPermissionPreset = caps.permissionCatalog?.currentValue
+                    }
+                    if (!currentPlanMode.available && caps.planMode.available) {
+                        currentPlanMode = caps.planMode
+                    }
+                    renderModeBar()
+                    updateSlashPopup(binding.editPrompt.text?.toString().orEmpty())
+                }
+            } catch (_: Exception) {
+                // Capabilities are optional; detail polling handles connectivity feedback.
+            }
+        }
     }
 
     private fun loadSessionDetail(showSpinner: Boolean) {
@@ -198,6 +266,16 @@ class DshSessionActivity : AppCompatActivity() {
         if (detail.cwd.isNotBlank()) {
             binding.textSessionCwd.text = detail.cwd
         }
+
+        if (detail.permissionPreset != null) {
+            currentPermissionPreset = detail.permissionPreset
+        }
+        if (detail.planMode.available || capabilities?.planMode?.available == true) {
+            currentPlanMode = detail.planMode.copy(
+                available = detail.planMode.available || capabilities?.planMode?.available == true
+            )
+        }
+        renderModeBar()
 
         isRunning = detail.running
         val pendingCount = detail.pendingApprovals.size + detail.pendingQuestions.size
@@ -250,12 +328,243 @@ class DshSessionActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderModeBar() {
+        val preset = currentPermissionPreset
+        val hasPermission = !preset.isNullOrBlank() || capabilities?.permissionCatalog != null
+        val hasPlan = currentPlanMode.available
+
+        if (!hasPermission && !hasPlan) {
+            binding.modeBar.visibility = View.GONE
+            return
+        }
+        binding.modeBar.visibility = View.VISIBLE
+
+        if (hasPermission) {
+            binding.buttonPermissionMode.visibility = View.VISIBLE
+            val effective = preset ?: capabilities?.permissionCatalog?.currentValue.orEmpty()
+            binding.buttonPermissionMode.text = getString(
+                R.string.dsh_mode_permission_format,
+                displayPresetLabel(effective)
+            )
+            binding.buttonPermissionMode.isEnabled = !isUpdatingMode
+        } else {
+            binding.buttonPermissionMode.visibility = View.GONE
+        }
+
+        if (hasPlan) {
+            binding.buttonPlanMode.visibility = View.VISIBLE
+            binding.buttonPlanMode.text = when {
+                currentPlanMode.active && currentPlanMode.pending -> getString(R.string.dsh_mode_plan_pending_on)
+                !currentPlanMode.active && currentPlanMode.pending -> getString(R.string.dsh_mode_plan_pending_off)
+                currentPlanMode.active -> getString(R.string.dsh_mode_plan_on)
+                else -> getString(R.string.dsh_mode_plan_off)
+            }
+            val bgColor = if (currentPlanMode.active) {
+                ContextCompat.getColor(this, R.color.brand_primary_container)
+            } else {
+                android.graphics.Color.TRANSPARENT
+            }
+            val textColor = if (currentPlanMode.active) {
+                ContextCompat.getColor(this, R.color.brand_on_primary_container)
+            } else {
+                ContextCompat.getColor(this, R.color.brand_primary)
+            }
+            binding.buttonPlanMode.backgroundTintList = ColorStateList.valueOf(bgColor)
+            binding.buttonPlanMode.setTextColor(textColor)
+            binding.buttonPlanMode.isEnabled = !isUpdatingMode
+        } else {
+            binding.buttonPlanMode.visibility = View.GONE
+        }
+    }
+
+    private fun displayPresetLabel(preset: String): String {
+        return when (preset) {
+            "workspace-write" -> getString(R.string.dsh_mode_preset_workspace_write)
+            "danger-full-access" -> getString(R.string.dsh_mode_preset_danger_full_access)
+            "read-only" -> getString(R.string.dsh_mode_preset_read_only)
+            "auto" -> getString(R.string.dsh_mode_preset_auto)
+            "custom" -> getString(R.string.dsh_mode_preset_custom)
+            else -> {
+                capabilities?.permissionCatalog?.options
+                    ?.firstOrNull { it.value == preset }
+                    ?.name
+                    ?.ifBlank { preset }
+                    ?: preset
+            }
+        }
+    }
+
+    private fun showPermissionModeDialog() {
+        val catalog = capabilities?.permissionCatalog
+        val options: List<DshPermissionOption> = if (catalog != null && catalog.options.isNotEmpty()) {
+            catalog.options
+        } else {
+            listOf(
+                DshPermissionOption("workspace-write", "workspace-write"),
+                DshPermissionOption("danger-full-access", "danger-full-access")
+            )
+        }
+
+        val mutedColor = ContextCompat.getColor(this, R.color.brand_on_surface_variant)
+        val labels = Array<CharSequence>(options.size) { i ->
+            val opt = options[i]
+            val title = displayPresetLabel(opt.value)
+            if (opt.description.isBlank()) {
+                title
+            } else {
+                SpannableStringBuilder().apply {
+                    append(title)
+                    append('\n')
+                    val start = length
+                    append(opt.description)
+                    setSpan(ForegroundColorSpan(mutedColor), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(RelativeSizeSpan(0.84f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
+
+        val checkedIndex = options.indexOfFirst { it.value == currentPermissionPreset }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dsh_mode_permission_dialog_title)
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                dialog.dismiss()
+                val picked = options.getOrNull(which) ?: return@setSingleChoiceItems
+                if (picked.value != currentPermissionPreset) {
+                    switchSessionMode(permissionPreset = picked.value, planMode = null)
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun togglePlanMode() {
+        if (!currentPlanMode.available || isUpdatingMode) return
+        val nextActive = !currentPlanMode.active
+        switchSessionMode(permissionPreset = null, planMode = nextActive)
+    }
+
+    private fun switchSessionMode(permissionPreset: String?, planMode: Boolean?) {
+        if (isUpdatingMode) return
+        isUpdatingMode = true
+        renderModeBar()
+
+        executor.execute {
+            try {
+                val updated = apiClient.setSessionMode(
+                    sessionId = sessionId,
+                    permissionPreset = permissionPreset,
+                    planMode = planMode
+                )
+                mainHandler.post {
+                    isUpdatingMode = false
+                    if (updated.permissionPreset != null) {
+                        currentPermissionPreset = updated.permissionPreset
+                    }
+                    if (updated.planMode.available) {
+                        currentPlanMode = updated.planMode
+                    }
+                    renderModeBar()
+                    loadSessionDetail(showSpinner = false)
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    isUpdatingMode = false
+                    renderModeBar()
+                    Toast.makeText(
+                        this,
+                        getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun onSlashButtonClicked() {
+        val current = binding.editPrompt.text?.toString().orEmpty()
+        if (current.trim() == "/" && binding.cardSlashPopup.visibility == View.VISIBLE) {
+            binding.editPrompt.setText("")
+            binding.cardSlashPopup.visibility = View.GONE
+            return
+        }
+        if (!current.trimStart().startsWith("/")) {
+            val next = if (current.isBlank()) "/" else "/$current"
+            binding.editPrompt.setText(next)
+            binding.editPrompt.setSelection(next.length)
+        } else {
+            updateSlashPopup(current)
+        }
+        binding.editPrompt.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(binding.editPrompt, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun updateSlashPopup(input: String) {
+        val all = capabilities?.allSlashEntries().orEmpty()
+        if (all.isEmpty()) {
+            binding.cardSlashPopup.visibility = View.GONE
+            return
+        }
+        val matches = DshSlashMatcher.filter(input, all)
+        if (matches.isEmpty()) {
+            binding.cardSlashPopup.visibility = View.GONE
+        } else {
+            slashAdapter.submit(matches)
+            binding.cardSlashPopup.visibility = View.VISIBLE
+        }
+    }
+
+    private fun onSlashSuggestionPicked(entry: DshSlashEntry) {
+        binding.cardSlashPopup.visibility = View.GONE
+        if (entry.executesImmediatelyOnTap) {
+            suppressSlashPopupOnce = true
+            binding.editPrompt.setText("")
+            executeSlashCommand("/${entry.name}")
+        } else {
+            val replacement = DshSlashMatcher.replacementText(entry)
+            suppressSlashPopupOnce = true
+            binding.editPrompt.setText(replacement)
+            binding.editPrompt.setSelection(replacement.length)
+            binding.editPrompt.requestFocus()
+        }
+    }
+
+    private fun executeSlashCommand(line: String) {
+        binding.buttonSend.isEnabled = false
+        binding.buttonSteer.isEnabled = false
+        executor.execute {
+            try {
+                val res = apiClient.executeCommand(sessionId, line)
+                mainHandler.post {
+                    binding.buttonSend.isEnabled = true
+                    binding.buttonSteer.isEnabled = true
+                    if (res.isError && res.text.isNotBlank()) {
+                        Toast.makeText(this, res.text, Toast.LENGTH_LONG).show()
+                    }
+                    loadCapabilities()
+                    loadSessionDetail(showSpinner = false)
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    binding.buttonSend.isEnabled = true
+                    binding.buttonSteer.isEnabled = true
+                    Toast.makeText(
+                        this,
+                        getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
     private fun renderInteractionCard(
         approval: DshPendingApproval?,
         question: DshPendingQuestion?
     ) {
         if (approval != null) {
-            val sig = "approval:${approval.id}:${approval.toolName}:${approval.callId.orEmpty()}:${approval.reason.orEmpty()}"
+            val sig = "approval:${approval.id}:${approval.toolName}:${approval.callId.orEmpty()}:${approval.reason.orEmpty()}:${approval.arguments}"
             binding.cardInteraction.visibility = View.VISIBLE
             if (sig != renderedInteractionSignature) {
                 renderedInteractionSignature = sig
@@ -287,8 +596,6 @@ class DshSessionActivity : AppCompatActivity() {
             return
         }
 
-        // Neither approval nor question is active anymore, but if a submission failed (e.g. 404/409
-        // stale call or rejected answer), keep the error card visible until the user dismisses it.
         val lingeringError = standaloneError ?: draftStore.lastErrorMessage
         if (!lingeringError.isNullOrBlank()) {
             binding.cardInteraction.visibility = View.VISIBLE
@@ -320,13 +627,48 @@ class DshSessionActivity : AppCompatActivity() {
         binding.textInteractionTitle.text = getString(R.string.dsh_approval_title, approval.toolName)
         binding.textInteractionBadge.visibility = View.GONE
 
+        val langTag = resources.configuration.locales.let {
+            if (it.isEmpty) "en" else it[0].toLanguageTag()
+        }
+        val reasonText = approval.localizedReason(langTag) ?: approval.toolName
+
         val bodyText = TextView(this).apply {
-            text = approval.reason ?: approval.toolName
+            text = reasonText
             setTextColor(ContextCompat.getColor(this@DshSessionActivity, R.color.brand_on_surface))
-            textSize = 13f
+            textSize = 13.5f
             setTextIsSelectable(true)
         }
         binding.layoutInteractionForm.addView(bodyText)
+
+        if (approval.arguments.isNotBlank()) {
+            val labelView = TextView(this).apply {
+                text = getString(R.string.dsh_approval_arguments_label)
+                setTextColor(ContextCompat.getColor(this@DshSessionActivity, R.color.brand_on_surface_variant))
+                textSize = 11.5f
+                setTypeface(typeface, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            }
+            binding.layoutInteractionForm.addView(labelView)
+
+            val formattedArgs = formatToolArguments(approval.arguments)
+            val argsView = TextView(this).apply {
+                text = formattedArgs
+                typeface = Typeface.MONOSPACE
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@DshSessionActivity, R.color.brand_on_surface))
+                setBackgroundColor(ContextCompat.getColor(this@DshSessionActivity, R.color.brand_surface))
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setTextIsSelectable(true)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            binding.layoutInteractionForm.addView(argsView)
+        }
 
         val rejectBtn = MaterialButton(
             this,
@@ -349,6 +691,21 @@ class DshSessionActivity : AppCompatActivity() {
         activeInteractiveControls.add(allowBtn)
         binding.layoutInteractionButtons.addView(rejectBtn)
         binding.layoutInteractionButtons.addView(allowBtn)
+    }
+
+    private fun formatToolArguments(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{")) return trimmed
+        return try {
+            val obj = JSONObject(trimmed)
+            if (obj.length() == 1 && obj.has("command")) {
+                obj.getString("command")
+            } else {
+                obj.toString(2)
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
     }
 
     private fun buildQuestionBatchViews(pending: DshPendingQuestion) {
@@ -595,6 +952,8 @@ class DshSessionActivity : AppCompatActivity() {
     private fun submitPrompt(mode: String) {
         val text = binding.editPrompt.text?.toString()?.trim().orEmpty()
         if (text.isBlank()) return
+        binding.cardSlashPopup.visibility = View.GONE
+        suppressSlashPopupOnce = true
         binding.editPrompt.setText("")
         binding.buttonSend.isEnabled = false
         binding.buttonSteer.isEnabled = false
@@ -605,12 +964,14 @@ class DshSessionActivity : AppCompatActivity() {
                 mainHandler.post {
                     binding.buttonSend.isEnabled = true
                     binding.buttonSteer.isEnabled = true
+                    loadCapabilities()
                     loadSessionDetail(showSpinner = false)
                 }
             } catch (e: Exception) {
                 mainHandler.post {
                     binding.buttonSend.isEnabled = true
                     binding.buttonSteer.isEnabled = true
+                    suppressSlashPopupOnce = true
                     binding.editPrompt.setText(text)
                     Toast.makeText(
                         this,

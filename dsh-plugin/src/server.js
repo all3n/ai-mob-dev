@@ -86,7 +86,7 @@ export function createDshMobHttpServer(bridge, { token = '' } = {}) {
         writeJson(res, 405, { error: 'method not allowed' })
         return
       }
-      writeJson(res, 200, { status: 'ok', service: 'aidevmob-dsh-plugin', version: '0.1.1' })
+      writeJson(res, 200, { status: 'ok', service: 'aidevmob-dsh-plugin', version: '0.2.0' })
       return
     }
 
@@ -139,6 +139,26 @@ export function createDshMobHttpServer(bridge, { token = '' } = {}) {
             Number.isNaN(afterSeq) ? -1 : afterSeq
           )
           writeJson(res, 200, detail)
+          return
+        }
+
+        if (action === 'capabilities' && req.method === 'GET') {
+          const result = await bridge.getSessionCapabilities(sessionId)
+          writeJson(res, 200, result)
+          return
+        }
+
+        if (action === 'command' && req.method === 'POST') {
+          const body = await readJsonBody(req)
+          const result = await bridge.executeCommand(sessionId, body)
+          writeJson(res, 200, result)
+          return
+        }
+
+        if (action === 'mode' && req.method === 'POST') {
+          const body = await readJsonBody(req)
+          const result = await bridge.setSessionMode(sessionId, body)
+          writeJson(res, 200, result)
           return
         }
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { MobileAssistantStream } from './stream.js'
 import { interactionError, validateAnswers } from './questions.js'
+import { aliasesForDescriptor, parseSlashInput, resolveSlashCommand } from './commands.js'
 
 /**
  * Extract readable text from a message content array or value.
@@ -81,6 +82,7 @@ export function buildSessionDigest(events = [], header = {}) {
   let turnOpen = false
   const items = []
   const toolCallsById = new Map()
+  const commandsById = new Map()
 
   for (const rawEvent of events) {
     const event = rawEvent?.event ?? rawEvent
@@ -205,6 +207,56 @@ export function buildSessionDigest(events = [], header = {}) {
         }
         break
       }
+      case 'command/run': {
+        const commandId = String(data.commandId ?? `cmd-${seq}`)
+        const commandName = String(data.name ?? 'command')
+        const commandArgs = typeof data.args === 'string' ? data.args.trim() : ''
+        const label = commandArgs ? `/${commandName} ${commandArgs}` : `/${commandName}`
+        const item = {
+          seq,
+          timestamp: time,
+          kind: 'command',
+          role: 'system',
+          callId: commandId,
+          toolName: label,
+          commandName,
+          arguments: commandArgs,
+          status: 'running',
+          resultText: '',
+          isError: false,
+        }
+        commandsById.set(commandId, item)
+        items.push(item)
+        lastMessagePreview = label.slice(0, 120)
+        break
+      }
+      case 'command/done': {
+        const commandId = String(data.commandId ?? '')
+        const isError = data.kind === 'error'
+        const resultText = typeof data.text === 'string' ? data.text : ''
+        const existing = commandsById.get(commandId)
+        if (existing) {
+          existing.status = isError ? 'error' : 'completed'
+          existing.resultText = resultText.slice(0, 2000)
+          existing.isError = isError
+        } else {
+          items.push({
+            seq,
+            timestamp: time,
+            kind: 'command',
+            role: 'system',
+            callId: commandId,
+            toolName: '/command',
+            commandName: 'command',
+            arguments: '',
+            status: isError ? 'error' : 'completed',
+            resultText: resultText.slice(0, 2000),
+            isError,
+          })
+        }
+        if (resultText) lastMessagePreview = resultText.slice(0, 120)
+        break
+      }
       default:
         break
     }
@@ -271,9 +323,9 @@ export class DshMobBridge {
       }
     }, { global: true })
 
-    ctx.on('user-questions/request', (request, next) => this.requestQuestions(request, next), { global: true })
+    ctx.on('user-questions/request', (request, next) => this.requestQuestions(request, next), { prepend: true, global: true })
 
-    // Intercept approval requests when mobile client is connected or acts as an answerer
+    // Prepend approval listener ahead of Desktop/Web Remote Event listeners while still racing next()
     ctx.on('approval/request', (req, next) => {
       const sessionId = String(req?.agent?.id ?? req?.agent?.session?.id ?? '')
       if (!sessionId) return typeof next === 'function' ? next() : Promise.resolve('unavailable')
@@ -299,12 +351,17 @@ export class DshMobBridge {
           resolve(outcome)
         }
 
+        const displayReason = req.displayReason && typeof req.displayReason === 'object'
+          ? { ...req.displayReason }
+          : undefined
+
         const entry = {
           id: approvalId,
           sessionId,
           toolName: String(req.toolName ?? 'tool'),
           callId: req.callId ? String(req.callId) : undefined,
           reason: req.reason ? String(req.reason) : undefined,
+          displayReason,
           createdAt: Date.now(),
           resolve: finish,
         }
@@ -317,6 +374,7 @@ export class DshMobBridge {
             toolName: entry.toolName,
             callId: entry.callId,
             reason: entry.reason,
+            displayReason: entry.displayReason,
             createdAt: entry.createdAt,
           },
         })
@@ -341,7 +399,7 @@ export class DshMobBridge {
             .catch(() => {})
         }
       })
-    }, { global: true })
+    }, { prepend: true, global: true })
 
     // Track session events for SSE push and cleaning up live stream state
     ctx.on('session/event', (session, event) => {
@@ -415,10 +473,41 @@ export class DshMobBridge {
   }
 
   /**
+   * Safely look up an optional host or agent-preset-scoped service without triggering Cordis's
+   * uninjected property getter Proxy trap (`cannot get property "..." without inject`).
+   */
+  getService(name, agent = undefined) {
+    if (!this.ctx) return undefined
+    if (typeof this.ctx.get === 'function') {
+      if (agent) {
+        try {
+          const presets = this.ctx.get('agentPresets')
+          const scoped = presets?.serviceFor?.(agent, name)
+          if (scoped !== undefined) return scoped
+        } catch {
+          // ignore preset lookup failure
+        }
+        try {
+          const fromAgentCtx = agent?.ctx?.get?.(name)
+          if (fromAgentCtx !== undefined) return fromAgentCtx
+        } catch {
+          // ignore agent.ctx lookup failure
+        }
+      }
+      try {
+        return this.ctx.get(name)
+      } catch {
+        return undefined
+      }
+    }
+    return this.ctx[name]
+  }
+
+  /**
    * Read events and header for a session (live in ctx.sessions or cold via ctx.sessionQuery / ctx.sessionPersistence).
    */
   async readSessionData(sessionId) {
-    const sessions = this.ctx?.get?.('sessions') ?? this.ctx?.sessions
+    const sessions = this.getService('sessions')
     const liveSession = sessions?.get?.(sessionId)
     if (liveSession) {
       const events = typeof liveSession.snapshotEvents === 'function'
@@ -431,7 +520,7 @@ export class DshMobBridge {
       }
     }
 
-    const sessionQuery = this.ctx?.get?.('sessionQuery') ?? this.ctx?.sessionQuery
+    const sessionQuery = this.getService('sessionQuery')
     if (sessionQuery && typeof sessionQuery.observeSession === 'function') {
       const obs = await sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
       try {
@@ -447,7 +536,7 @@ export class DshMobBridge {
       }
     }
 
-    const persistence = this.ctx?.get?.('sessionPersistence') ?? this.ctx?.sessionPersistence
+    const persistence = this.getService('sessionPersistence')
     if (persistence && typeof persistence.read === 'function') {
       const stored = await persistence.read(sessionId)
       if (stored) {
@@ -466,7 +555,7 @@ export class DshMobBridge {
    * Determine if a session is currently running.
    */
   isSessionRunning(sessionId, digestTurnOpen = false) {
-    const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
+    const agents = this.getService('agents')
     const agent = agents?.get?.(sessionId)
     if (agent) {
       if (typeof agent.status === 'string') return agent.status === 'running'
@@ -502,8 +591,8 @@ export class DshMobBridge {
       // Fallback to metadata if reading full events fails
     }
 
-    const sessionTitleSvc = this.ctx?.get?.('sessionTitle') ?? this.ctx?.sessionTitle
-    const sessions = this.ctx?.get?.('sessions') ?? this.ctx?.sessions
+    const sessionTitleSvc = this.getService('sessionTitle')
+    const sessions = this.getService('sessions')
     const liveSession = sessions?.get?.(sessionId)
     if (liveSession && sessionTitleSvc && typeof sessionTitleSvc.get === 'function') {
       try {
@@ -535,9 +624,9 @@ export class DshMobBridge {
    * List all projects (workspaces) and their sessions, plus ungrouped sessions.
    */
   async listProjects() {
-    const workspaceRegistry = this.ctx?.get?.('workspaceRegistry') ?? this.ctx?.workspaceRegistry
-    const sessionController = this.ctx?.get?.('sessionController') ?? this.ctx?.sessionController
-    const sessions = this.ctx?.get?.('sessions') ?? this.ctx?.sessions
+    const workspaceRegistry = this.getService('workspaceRegistry')
+    const sessionController = this.getService('sessionController')
+    const sessions = this.getService('sessions')
 
     // Map known session summaries from sessionController.list() if available
     const summaryById = new Map()
@@ -656,8 +745,8 @@ export class DshMobBridge {
 
     // Also inspect sessionProjections for continued userQuestions if present
     try {
-      const sessions = this.ctx?.get?.('sessions') ?? this.ctx?.sessions
-      const sessionProjections = this.ctx?.get?.('sessionProjections') ?? this.ctx?.sessionProjections
+      const sessions = this.getService('sessions')
+      const sessionProjections = this.getService('sessionProjections')
       const liveSession = sessions?.get?.(sessionId)
       if (liveSession && sessionProjections && typeof sessionProjections.snapshot === 'function') {
         const snap = sessionProjections.snapshot(liveSession)
@@ -696,7 +785,7 @@ export class DshMobBridge {
       ? digest.items.filter(item => item.seq > afterSeq)
       : digest.items
 
-    const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
+    const agents = this.getService('agents')
     const agent = agents?.get?.(sessionId)
     const queue = []
     if (agent?.inbox) {
@@ -721,10 +810,13 @@ export class DshMobBridge {
       toolName: a.toolName,
       callId: a.callId,
       reason: a.reason,
+      ...(a.displayReason ? { displayReason: a.displayReason } : {}),
+      arguments: a.callId ? this.findToolCallArguments(data.events, a.callId) : '',
       createdAt: a.createdAt,
     }))
     const pendingQuestions = this.getPendingQuestionsForSession(sessionId)
     const activeStream = this.liveStreams.get(sessionId)?.snapshot() ?? null
+    const modeState = await this.readSessionModeState(sessionId, data.liveSession)
     const cursor = data.events.length > 0
       ? (data.events[data.events.length - 1]?.seq ?? data.events.length - 1)
       : -1
@@ -738,6 +830,8 @@ export class DshMobBridge {
         updatedAt: digest.updatedAt,
         running,
         cursor,
+        permissionPreset: modeState.permissionPreset,
+        planMode: modeState.planMode,
       },
       items: filteredItems,
       activeStream,
@@ -751,9 +845,9 @@ export class DshMobBridge {
    * Create a new session in a workspace or cwd, optionally sending an initial prompt.
    */
   async createSession({ workspaceId, cwd, prompt } = {}) {
-    const sessionController = this.ctx?.get?.('sessionController') ?? this.ctx?.sessionController
-    const workspaceRegistry = this.ctx?.get?.('workspaceRegistry') ?? this.ctx?.workspaceRegistry
-    const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
+    const sessionController = this.getService('sessionController')
+    const workspaceRegistry = this.getService('workspaceRegistry')
+    const agents = this.getService('agents')
 
     const effectiveWorkspaceId = workspaceId && workspaceId !== '__ungrouped__' ? workspaceId : undefined
     let sessionId
@@ -772,7 +866,7 @@ export class DshMobBridge {
         if (ws?.path) targetCwd = ws.path
       }
       const newId = `session-${randomUUID()}`
-      const defaultModel = this.ctx?.get?.('agentDefaultModel')?.currentSelection?.() ?? {}
+      const defaultModel = this.getService('agentDefaultModel')?.currentSelection?.() ?? {}
       await agents.create({
         sessionId: newId,
         meta: { cwd: targetCwd },
@@ -793,8 +887,337 @@ export class DshMobBridge {
     return { sessionId }
   }
 
+  findToolCallArguments(events = [], callId) {
+    if (!callId || !Array.isArray(events)) return ''
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const ev = events[i]?.event ?? events[i]
+      if (ev?.type === 'tool/call' && String(ev.data?.callId ?? '') === String(callId)) {
+        const raw = ev.data?.arguments
+        if (typeof raw === 'string') return raw.slice(0, 2000)
+        if (raw !== undefined) return JSON.stringify(raw, null, 2).slice(0, 2000)
+      }
+    }
+    return ''
+  }
+
+  async resolveOrWakeAgent(sessionId) {
+    const agents = this.getService('agents')
+    const existing = agents?.get?.(sessionId)
+    if (existing) return existing
+
+    const sessionController = this.getService('sessionController')
+    if (sessionController && typeof sessionController.resolveAgent === 'function') {
+      const resolved = await sessionController.resolveAgent(sessionId)
+      if (resolved && 'error' in resolved && resolved.error) {
+        throw resolved.error
+      }
+      if (resolved && 'agent' in resolved && resolved.agent) {
+        return resolved.agent
+      }
+    }
+
+    if (agents && typeof agents.resume === 'function') {
+      const handle = await agents.resume({ sessionId })
+      const resumed = handle?.agent ?? agents.get?.(sessionId)
+      if (resumed) return resumed
+    }
+
+    throw interactionError(`Session "${sessionId}" not found or cannot be resumed`, 404)
+  }
+
+  async readSessionModeState(sessionId, liveSession) {
+    const agents = this.getService('agents')
+    const agent = agents?.get?.(sessionId)
+    const permissionPresets = this.getService('permissionPresets', agent)
+    const planModeSvc = this.getService('planMode', agent)
+    const commandsSvc = this.getService('commands', agent)
+    const sessionProjections = this.getService('sessionProjections')
+    const sessionQuery = this.getService('sessionQuery')
+    const sessions = this.getService('sessions')
+
+    const sessionObj = liveSession ?? sessions?.get?.(sessionId)
+
+    let permissionPreset = null
+    if (permissionPresets && sessionObj && typeof permissionPresets.current === 'function') {
+      try {
+        permissionPreset = String(permissionPresets.current(sessionObj))
+      } catch {
+        // fallback below
+      }
+    }
+
+    let projSnap = null
+    if (sessionObj && sessionProjections && typeof sessionProjections.snapshot === 'function') {
+      try {
+        projSnap = sessionProjections.snapshot(sessionObj)
+      } catch {
+        projSnap = null
+      }
+    }
+
+    if (!permissionPreset && projSnap?.values?.permissions?.currentValue) {
+      permissionPreset = String(projSnap.values.permissions.currentValue)
+    }
+
+    let hasPlanCommand = false
+    if (commandsSvc && agent && typeof commandsSvc.find === 'function') {
+      try {
+        hasPlanCommand = Boolean(commandsSvc.find(agent, 'plan'))
+      } catch {
+        hasPlanCommand = false
+      }
+    }
+
+    let planMode = {
+      available: Boolean(planModeSvc) || hasPlanCommand || Boolean(projSnap?.values?.plan),
+      active: false,
+      pending: false,
+    }
+
+    if (planModeSvc && agent && typeof planModeSvc.get === 'function') {
+      try {
+        const st = planModeSvc.get(agent)
+        const hasPending = typeof st?.pending === 'boolean' && st.pending !== Boolean(st?.active)
+        const active = typeof st?.pending === 'boolean' ? st.pending : Boolean(st?.active)
+        planMode = { available: true, active, pending: hasPending }
+      } catch {
+        // fallback to projections below
+      }
+    } else if (projSnap?.values?.plan) {
+      planMode = {
+        available: true,
+        active: Boolean(projSnap.values.plan.active),
+        pending: Boolean(projSnap.values.plan.pending),
+      }
+    } else if (!sessionObj && sessionQuery && typeof sessionQuery.observeSession === 'function') {
+      try {
+        const obs = await sessionQuery.observeSession(sessionId)
+        try {
+          if (!permissionPreset && obs?.projections?.values?.permissions?.currentValue) {
+            permissionPreset = String(obs.projections.values.permissions.currentValue)
+          }
+          if (obs?.projections?.values?.plan) {
+            planMode = {
+              available: true,
+              active: Boolean(obs.projections.values.plan.active),
+              pending: Boolean(obs.projections.values.plan.pending),
+            }
+          }
+        } finally {
+          if (typeof obs?.[Symbol.dispose] === 'function') obs[Symbol.dispose]()
+        }
+      } catch {
+        // ignore cold projection failure
+      }
+    }
+
+    if (!permissionPreset && permissionPresets && typeof permissionPresets.catalog === 'function') {
+      try {
+        permissionPreset = permissionPresets.catalog()?.defaultPreset ?? null
+      } catch {
+        permissionPreset = null
+      }
+    }
+
+    return { permissionPreset, planMode }
+  }
+
   /**
-   * Send a user prompt (queue or steer) to a session.
+   * Read slash commands, skills, permission presets catalog, and plan mode state for a session.
+   */
+  async getSessionCapabilities(sessionId) {
+    const data = await this.readSessionData(sessionId)
+    if (!data) {
+      throw interactionError(`Session "${sessionId}" not found`, 404)
+    }
+
+    const agents = this.getService('agents')
+    let agent = agents?.get?.(sessionId)
+    const commandsSvc = this.getService('commands', agent)
+    const skillCatalogSvc = this.getService('sessionSkillCatalog')
+    const permissionPresets = this.getService('permissionPresets', agent)
+
+    let descriptors = []
+    if (commandsSvc && typeof commandsSvc.list === 'function') {
+      try {
+        if (!agent) {
+          agent = await this.resolveOrWakeAgent(sessionId)
+        }
+        descriptors = Array.from(commandsSvc.list(agent))
+      } catch {
+        try {
+          descriptors = Array.from(commandsSvc.list(agent))
+        } catch {
+          descriptors = []
+        }
+      }
+    }
+
+    const commands = descriptors.map(d => ({
+      name: String(d.name),
+      aliases: aliasesForDescriptor(d),
+      description: String(d.description ?? ''),
+      inputHint: typeof d.input?.hint === 'string' ? d.input.hint : null,
+    }))
+
+    let skills = []
+    if (skillCatalogSvc && typeof skillCatalogSvc.list === 'function') {
+      try {
+        const res = await skillCatalogSvc.list({ sessionId }, new AbortController().signal)
+        skills = (res?.skills ?? []).map(s => ({
+          name: String(s.name),
+          description: String(s.description ?? ''),
+          whenToUse: typeof s.whenToUse === 'string' ? s.whenToUse : null,
+        }))
+      } catch {
+        skills = []
+      }
+    }
+
+    const modeState = await this.readSessionModeState(sessionId, agent?.session ?? data.liveSession)
+    if (!modeState.planMode.available && commands.some(c => c.name === 'plan')) {
+      modeState.planMode = { ...modeState.planMode, available: true }
+    }
+
+    let permissionCatalog = null
+    const effectivePresetsSvc = this.getService('permissionPresets', agent) ?? permissionPresets
+    if (effectivePresetsSvc && typeof effectivePresetsSvc.catalog === 'function') {
+      try {
+        const cat = effectivePresetsSvc.catalog()
+        permissionCatalog = {
+          options: (cat?.options ?? []).map(o => ({
+            value: String(o.value),
+            name: String(o.name ?? o.value),
+            description: typeof o.description === 'string' ? o.description : '',
+          })),
+          defaultPreset: String(cat?.defaultPreset ?? ''),
+          currentValue: modeState.permissionPreset ?? String(cat?.defaultPreset ?? ''),
+        }
+      } catch {
+        permissionCatalog = null
+      }
+    }
+
+    return {
+      commands,
+      skills,
+      permissionCatalog,
+      planMode: modeState.planMode,
+    }
+  }
+
+  /**
+   * Execute a registered slash command (or built-in alias) against a session.
+   */
+  async executeCommand(sessionId, { line } = {}) {
+    if (typeof line !== 'string' || !line.trimStart().startsWith('/')) {
+      throw interactionError('Command line must start with "/"', 400)
+    }
+    const agent = await this.resolveOrWakeAgent(sessionId)
+    const commandsSvc = this.getService('commands', agent)
+    if (!commandsSvc || typeof commandsSvc.execute !== 'function') {
+      throw interactionError('Slash command registry is unavailable on this host', 503)
+    }
+
+    const descriptors = typeof commandsSvc.list === 'function' ? Array.from(commandsSvc.list(agent)) : []
+    const resolved = resolveSlashCommand(line, descriptors)
+    if (!resolved) {
+      throw interactionError(`Unknown slash command: ${line.trim().split(/\s+/)[0]}`, 404)
+    }
+
+    const execution = await commandsSvc.execute(
+      agent,
+      resolved.canonicalLine,
+      [],
+      new AbortController().signal
+    )
+    if (!execution) {
+      throw interactionError(`Slash command did not resolve: ${resolved.canonicalLine}`, 404)
+    }
+
+    return {
+      executed: true,
+      commandId: String(execution.commandId),
+      commandName: resolved.descriptor.name,
+      result: {
+        kind: execution.result.kind,
+        text: execution.result.text ?? '',
+      },
+    }
+  }
+
+  /**
+   * Switch a session's permission preset and/or plan mode.
+   */
+  async setSessionMode(sessionId, { permissionPreset, planMode } = {}) {
+    if (permissionPreset === undefined && planMode === undefined) {
+      throw interactionError('Provide permissionPreset and/or planMode', 400)
+    }
+
+    const agent = await this.resolveOrWakeAgent(sessionId)
+    const permissionPresets = this.getService('permissionPresets', agent)
+    const approvalSvc = this.getService('approval', agent)
+    const planModeSvc = this.getService('planMode', agent)
+    const commandsSvc = this.getService('commands', agent)
+
+    if (permissionPreset !== undefined) {
+      const target = String(permissionPreset).trim()
+      if (!target) throw interactionError('permissionPreset must not be empty', 400)
+      if (permissionPresets && typeof permissionPresets.set === 'function') {
+        let spec
+        try {
+          spec = typeof permissionPresets.resolve === 'function'
+            ? permissionPresets.resolve(target)
+            : undefined
+        } catch (err) {
+          throw interactionError(err instanceof Error ? err.message : String(err), 400)
+        }
+        if (spec?.approval && approvalSvc && typeof approvalSvc.setPolicy === 'function') {
+          approvalSvc.setPolicy(agent, spec.approval)
+        }
+        try {
+          permissionPresets.set(agent.session, target)
+        } catch (err) {
+          throw interactionError(err instanceof Error ? err.message : String(err), 400)
+        }
+      } else if (commandsSvc && typeof commandsSvc.execute === 'function') {
+        const exec = await commandsSvc.execute(agent, `/permission ${target}`, [], new AbortController().signal)
+        if (!exec || exec.result?.kind === 'error') {
+          throw interactionError(exec?.result?.text || 'Permission preset command is unavailable', 400)
+        }
+      } else {
+        throw interactionError('Permission presets service is unavailable on this host', 503)
+      }
+    }
+
+    let planOutcome
+    if (planMode !== undefined) {
+      if (typeof planMode !== 'boolean') {
+        throw interactionError('planMode must be a boolean', 400)
+      }
+      if (planModeSvc && typeof planModeSvc.set === 'function') {
+        planOutcome = planModeSvc.set(agent, planMode)
+      } else if (commandsSvc && typeof commandsSvc.execute === 'function') {
+        const cmdLine = planMode ? '/plan' : '/plan off'
+        const exec = await commandsSvc.execute(agent, cmdLine, [], new AbortController().signal)
+        if (!exec || exec.result?.kind === 'error') {
+          throw interactionError(exec?.result?.text || 'Plan mode command is unavailable', 400)
+        }
+        planOutcome = 'committed'
+      } else {
+        throw interactionError('Plan mode service is unavailable on this host', 503)
+      }
+    }
+
+    const updated = await this.readSessionModeState(sessionId, agent.session)
+    return {
+      ...updated,
+      ...(planOutcome ? { planOutcome } : {}),
+    }
+  }
+
+  /**
+   * Send a user prompt (queue or steer) to a session, auto-dispatching registered slash commands.
    */
   async sendPrompt(sessionId, { text, mode = 'queue', requestId } = {}) {
     if (typeof text !== 'string' || text.trim() === '') {
@@ -803,9 +1226,24 @@ export class DshMobBridge {
       throw err
     }
 
-    const normalizedMode = mode === 'steer' ? 'steer' : 'queue'
     const reqId = requestId || `mob-req-${randomUUID()}`
-    const sessionController = this.ctx?.get?.('sessionController') ?? this.ctx?.sessionController
+    if (parseSlashInput(text)) {
+      let candidateAgent = this.getService('agents')?.get?.(sessionId)
+      if (!candidateAgent) {
+        candidateAgent = await this.resolveOrWakeAgent(sessionId).catch(() => null)
+      }
+      const commandsSvc = this.getService('commands', candidateAgent)
+      if (candidateAgent && commandsSvc && typeof commandsSvc.list === 'function') {
+        const descriptors = Array.from(commandsSvc.list(candidateAgent))
+        if (resolveSlashCommand(text, descriptors)) {
+          const command = await this.executeCommand(sessionId, { line: text.trim() })
+          return { accepted: true, requestId: reqId, command }
+        }
+      }
+    }
+
+    const normalizedMode = mode === 'steer' ? 'steer' : 'queue'
+    const sessionController = this.getService('sessionController')
 
     if (sessionController && typeof sessionController.prompt === 'function') {
       await sessionController.prompt({
@@ -817,7 +1255,7 @@ export class DshMobBridge {
       return { accepted: true, requestId: reqId }
     }
 
-    const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
+    const agents = this.getService('agents')
     let agent = agents?.get?.(sessionId)
     if (!agent && agents && typeof agents.resume === 'function') {
       const handle = await agents.resume({ sessionId })
@@ -849,13 +1287,13 @@ export class DshMobBridge {
    * Cancel the active turn on a session.
    */
   async cancelSession(sessionId) {
-    const sessionController = this.ctx?.get?.('sessionController') ?? this.ctx?.sessionController
+    const sessionController = this.getService('sessionController')
     if (sessionController && typeof sessionController.cancel === 'function') {
       await sessionController.cancel({ sessionId })
       return { accepted: true }
     }
 
-    const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
+    const agents = this.getService('agents')
     const agent = agents?.get?.(sessionId)
     if (agent && typeof agent.cancel === 'function') {
       agent.cancel({ kind: 'user' })
@@ -909,9 +1347,8 @@ export class DshMobBridge {
     if (question.state !== 'continued') throw interactionError('Question is no longer available to this answerer', 409)
     const validated = validateAnswers(question.questions, answers)
 
-    const userQuestions = this.ctx?.get?.('userQuestions') ?? this.ctx?.userQuestions
-    const agents = this.ctx?.get?.('agents') ?? this.ctx?.agents
-    const sessionController = this.ctx?.get?.('sessionController') ?? this.ctx?.sessionController
+    const agents = this.getService('agents')
+    const sessionController = this.getService('sessionController')
     let agent = agents?.get?.(sessionId)
     if (!agent && sessionController && typeof sessionController.resolveAgent === 'function') {
       const resolved = await sessionController.resolveAgent(sessionId)
@@ -919,6 +1356,7 @@ export class DshMobBridge {
         agent = resolved.agent
       }
     }
+    const userQuestions = this.getService('userQuestions', agent)
     if (userQuestions && typeof userQuestions.answer === 'function' && agent) {
       const ok = await userQuestions.answer(agent, callId, { answers: validated })
       if (!ok) throw interactionError('Question has already settled; refresh before answering', 409)

@@ -137,6 +137,26 @@ class DshTimelineAdapter(
                     )
                 }
 
+                "command" -> {
+                    binding.cardRoot.setCardBackgroundColor(
+                        ContextCompat.getColor(ctx, R.color.brand_surface_variant)
+                    )
+                    val label = item.toolName.ifBlank {
+                        if (item.commandName.isNotBlank()) "/${item.commandName}" else "/command"
+                    }
+                    binding.textRole.text = ctx.getString(R.string.dsh_role_command, label)
+                    binding.textRole.setTextColor(
+                        if (item.isError) ContextCompat.getColor(ctx, R.color.brand_error)
+                        else ContextCompat.getColor(ctx, R.color.brand_primary)
+                    )
+                    binding.textThinking.visibility = View.GONE
+                    binding.textBody.text = item.resultText.ifBlank { item.status }
+                    binding.textBody.setTextColor(
+                        if (item.isError) ContextCompat.getColor(ctx, R.color.brand_error)
+                        else ContextCompat.getColor(ctx, R.color.brand_on_surface)
+                    )
+                }
+
                 "error" -> {
                     binding.cardRoot.setCardBackgroundColor(
                         ContextCompat.getColor(ctx, R.color.brand_surface_variant)

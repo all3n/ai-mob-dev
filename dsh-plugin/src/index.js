@@ -2,6 +2,26 @@ import { DshMobBridge } from './bridge.js'
 import { createDshMobHttpServer } from './server.js'
 
 export const name = 'aidevmob'
+export const inject = {
+  optional: [
+    'sessions',
+    'agents',
+    'agentPresets',
+    'sessionController',
+    'workspaceRegistry',
+    'sessionQuery',
+    'sessionProjections',
+    'sessionTitle',
+    'approval',
+    'userQuestions',
+    'commands',
+    'sessionSkillCatalog',
+    'permissionPresets',
+    'planMode',
+    'mcpManager',
+    'systemPrompt',
+  ],
+}
 
 const MCP_SERVER_NAME = 'aidevmob'
 const MCP_GUIDANCE =
