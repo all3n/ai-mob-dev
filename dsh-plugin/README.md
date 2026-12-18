@@ -20,6 +20,20 @@ DeepSeek Harness (`dsh`) plugin that links `~/work/deepseek-harness` with `ai-mo
 
 ## Link to `deepseek-harness`
 
+### Windows
+
+Double-click `dsh-plugin\install.bat`, or run it from a terminal:
+
+```bat
+dsh-plugin\install.bat
+```
+
+The installer detects Windows DeepSeek Harness from `DSH_INSTALL_DIR`, the Desktop installation under `%LOCALAPPDATA%\Programs\DeepSeek Harness` or Program Files, `dsh` on `PATH`, or a source checkout. It registers the plugin in `%DSH_HOME%\cordis.patch.yml` (default `%USERPROFILE%\.dsh`) and links the plugin into the HMR roots of existing profiles. An existing `aidevmob` entry is left unchanged.
+
+Use `--dry-run` to preview the detection and changes, and `--no-pause` when running unattended. `DSH_HOME`, `DSH_INSTALL_DIR`, and `DSH_REPO` override the detected paths.
+
+### macOS / Linux
+
 Run from the root of `ai-mob-dev`:
 
 ```bash

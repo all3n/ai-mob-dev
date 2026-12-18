@@ -80,6 +80,8 @@ authentication details.
 ./scripts/link_dsh.sh
 ```
 
+On Windows, run `dsh-plugin\install.bat` instead. It detects the installed Windows DeepSeek Harness (Desktop, `dsh` on `PATH`, or a source checkout) and registers the plugin in `%DSH_HOME%\cordis.patch.yml` (default `%USERPROFILE%\.dsh`).
+
 This adds the plugin to `~/.dsh/cordis.patch.yml`. When DeepSeek Harness runs, the plugin serves `/api/v1/dsh/*` on `127.0.0.1:12543` (also reverse-proxied by `aidevmob-server` on `127.0.0.1:12541/api/v1/dsh/*`) and registers `http://127.0.0.1:12542/mcp` with `mcpManager`. From the **Agent** tab in the Android app, you can browse projects and sessions, view live session progress, send prompts (`queue` / `steer`), stop active turns, and approve tool calls or answer agent questions.
 
 ### C++ FRPC preview

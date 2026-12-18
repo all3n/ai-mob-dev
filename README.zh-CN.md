@@ -75,6 +75,8 @@ go run ./cmd/aidevmob-server \
 ./scripts/link_dsh.sh
 ```
 
+在 Windows 上直接运行 `dsh-plugin\install.bat`。它会识别已安装的 Windows 版 DeepSeek Harness（桌面版、`PATH` 上的 `dsh` 或源码目录），并把插件注册到 `%DSH_HOME%\cordis.patch.yml`（默认 `%USERPROFILE%\.dsh`）。
+
 执行后会在 `~/.dsh/cordis.patch.yml` 注册插件：
 - 在 `127.0.0.1:12543` 提供 `/api/v1/dsh/*` 接口（同时由 `aidevmob-server` 的 `127.0.0.1:12541/api/v1/dsh/*` 自动反向代理），供手机端「项目 (Agent)」标签页查看所有项目（Workspace）与会话最新进度、新建会话、发送 Prompt（排队 `queue` / 插话 `steer`）、停止运行轮次，以及直接响应工具审批（Approval）与 Agent 提问（AskUserQuestion）。
 - 自动将 `aidevmob-server` 的 MCP 地址（`http://127.0.0.1:12542/mcp`）注册进 DeepSeek Harness 的 `mcpManager`。
