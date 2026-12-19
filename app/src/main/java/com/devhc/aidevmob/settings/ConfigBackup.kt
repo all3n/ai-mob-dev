@@ -158,6 +158,9 @@ object ConfigBackup {
             put("keepScreenOn", settings.keepScreenOn)
             put("frpcKernel", settings.frpcKernel.name)
             put("updateToken", settings.updateToken ?: JSONObject.NULL)
+            put("tmuxPrefix", settings.tmuxPrefix.toString())
+            put("swipeSwitchesWindows", settings.swipeSwitchesWindows)
+            put("previewTheme", settings.previewTheme)
         })
     }
 
@@ -247,6 +250,9 @@ object ConfigBackup {
             settings.keepScreenOn = settingsJson.optBoolean("keepScreenOn", false)
             settings.frpcKernel = FrpcKernel.from(settingsJson.optString("frpcKernel"))
             settingsJson.optStringOrNull("updateToken")?.let { settings.updateToken = it }
+            settingsJson.optString("tmuxPrefix").firstOrNull()?.let { settings.tmuxPrefix = it }
+            settings.swipeSwitchesWindows = settingsJson.optBoolean("swipeSwitchesWindows", true)
+            settings.previewTheme = settingsJson.optString("previewTheme", "SYSTEM")
         }
 
         return Restored(
