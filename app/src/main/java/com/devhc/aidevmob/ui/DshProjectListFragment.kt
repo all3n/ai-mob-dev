@@ -1,6 +1,7 @@
 package com.devhc.aidevmob.ui
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.devhc.aidevmob.R
@@ -17,10 +19,13 @@ import com.devhc.aidevmob.databinding.DialogDshEndpointBinding
 import com.devhc.aidevmob.databinding.DialogDshNewSessionBinding
 import com.devhc.aidevmob.databinding.FragmentDshProjectListBinding
 import com.devhc.aidevmob.dsh.DshApiClient
+import com.devhc.aidevmob.dsh.DshBackend
+import com.devhc.aidevmob.dsh.DshGatewayHealth
 import com.devhc.aidevmob.dsh.DshProject
 import com.devhc.aidevmob.dsh.DshSessionSummary
 import com.devhc.aidevmob.frp.FrpcConfigStore
 import com.devhc.aidevmob.settings.AppSettings
+import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.concurrent.Executors
 
@@ -33,14 +38,21 @@ class DshProjectListFragment : Fragment() {
     private lateinit var settings: AppSettings
     private lateinit var adapter: DshProjectAdapter
     private var currentProjects: List<DshProject> = emptyList()
+    private var gatewayHealth: DshGatewayHealth? = null
+    private var lastResolvedBackend: String? = null
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var polling = false
+    private var pollTick = 0
 
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!polling || _binding == null) return
+            pollTick++
+            if (pollTick % HEALTH_EVERY_POLLS == 1) {
+                loadGatewayHealth()
+            }
             loadProjects(showSpinner = false)
             mainHandler.postDelayed(this, POLL_INTERVAL_MS)
         }
@@ -83,12 +95,15 @@ class DshProjectListFragment : Fragment() {
         }
 
         updateEndpointLabel()
+        renderBackendChips()
     }
 
     override fun onResume() {
         super.onResume()
         polling = true
         updateEndpointLabel()
+        renderBackendChips()
+        loadGatewayHealth()
         loadProjects(showSpinner = currentProjects.isEmpty())
         mainHandler.removeCallbacks(pollRunnable)
         mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
@@ -114,8 +129,110 @@ class DshProjectListFragment : Fragment() {
 
     private fun updateEndpointLabel() {
         val b = _binding ?: return
+        val ctx = b.root.context
         val endpoint = apiClient.resolveEndpoint()
-        b.textSubtitle.text = getString(R.string.dsh_endpoint_format, endpoint.displayLabel)
+        val backend = DshBackend.normalize(settings.dshBackend)
+        val resolved = gatewayHealth?.autoResolvedBackend()
+        val backendLabel = when {
+            backend == DshBackend.AUTO && resolved != null ->
+                ctx.getString(R.string.dsh_backend_auto_resolved_fmt, DshBackendUi.label(ctx, resolved))
+            backend == DshBackend.AUTO && gatewayHealth?.hasBackendStatus == true ->
+                ctx.getString(R.string.dsh_backend_auto_unavailable)
+            else -> DshBackendUi.label(ctx, backend)
+        }
+        b.textSubtitle.text = getString(
+            R.string.dsh_endpoint_format,
+            "${endpoint.displayLabel} · $backendLabel"
+        )
+    }
+
+    private fun renderBackendChips() {
+        val b = _binding ?: return
+        val ctx = b.root.context
+        val selected = DshBackend.normalize(settings.dshBackend)
+        b.layoutBackendChips.removeAllViews()
+        for (id in DshBackend.ALL) {
+            val selectedChip = id == selected
+            val chip = Chip(ctx).apply {
+                text = DshBackendUi.chipLabel(ctx, id, gatewayHealth)
+                isCheckable = true
+                isChecked = selectedChip
+                chipBackgroundColor = ColorStateList.valueOf(
+                    ContextCompat.getColor(
+                        ctx,
+                        if (selectedChip) R.color.brand_primary_container
+                        else R.color.brand_surface_variant
+                    )
+                )
+                setTextColor(
+                    ContextCompat.getColor(
+                        ctx,
+                        if (selectedChip) R.color.brand_on_primary_container
+                        else R.color.brand_on_surface
+                    )
+                )
+                chipStrokeWidth = 0f
+                setOnClickListener { selectBackend(id) }
+            }
+            b.layoutBackendChips.addView(chip)
+        }
+    }
+
+    private fun selectBackend(id: String) {
+        val normalized = DshBackend.normalize(id)
+        val previous = DshBackend.normalize(settings.dshBackend)
+        if (normalized == previous) {
+            renderBackendChips()
+            return
+        }
+        settings.dshBackend = normalized
+        currentProjects = emptyList()
+        adapter.submit(emptyList())
+        renderBackendChips()
+        updateEndpointLabel()
+
+        val ctx = _binding?.root?.context ?: return
+        val health = gatewayHealth
+        if (normalized != DshBackend.AUTO &&
+            health != null &&
+            health.hasBackendStatus &&
+            health.isAvailable(normalized) == false
+        ) {
+            Toast.makeText(
+                ctx,
+                getString(
+                    R.string.dsh_backend_offline_warning,
+                    DshBackendUi.label(ctx, normalized)
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        loadGatewayHealth()
+        loadProjects(showSpinner = true)
+    }
+
+    private fun loadGatewayHealth() {
+        executor.execute {
+            val health = apiClient.getGatewayHealth()
+            mainHandler.post {
+                if (_binding == null) return@post
+                val previousResolved = lastResolvedBackend
+                val resolved = health?.autoResolvedBackend()
+                gatewayHealth = health
+                lastResolvedBackend = resolved
+                renderBackendChips()
+                updateEndpointLabel()
+                if (DshBackend.isAuto(settings.dshBackend) &&
+                    previousResolved != null &&
+                    resolved != null &&
+                    previousResolved != resolved
+                ) {
+                    currentProjects = emptyList()
+                    adapter.submit(emptyList())
+                    loadProjects(showSpinner = true)
+                }
+            }
+        }
     }
 
     private fun loadProjects(showSpinner: Boolean) {
@@ -212,7 +329,10 @@ class DshProjectListFragment : Fragment() {
                     settings.dshPort = parsedPort
                 }
                 settings.dshToken = dialogBinding.editToken.text?.toString()?.trim()
+                gatewayHealth = null
                 updateEndpointLabel()
+                renderBackendChips()
+                loadGatewayHealth()
                 loadProjects(showSpinner = true)
             }
             .show()
@@ -240,9 +360,18 @@ class DshProjectListFragment : Fragment() {
     private fun createNewSession(workspaceId: String?, cwd: String?, prompt: String?, projectTitle: String) {
         val b = _binding ?: return
         b.swipeRefresh.isRefreshing = true
+        val targetBackend = sessionBackendForIntent()
+        val appContext = requireContext().applicationContext
+        // Create the session on the same concrete backend that the session screen pins, so an
+        // `auto` switch right after creation cannot route the new session id to another backend.
+        val createClient = if (targetBackend == DshBackend.AUTO) {
+            apiClient
+        } else {
+            DshApiClient(appContext).apply { backendOverride = targetBackend }
+        }
         executor.execute {
             try {
-                val sessionId = apiClient.createSession(workspaceId, cwd, prompt)
+                val sessionId = createClient.createSession(workspaceId, cwd, prompt)
                 mainHandler.post {
                     val bindingNow = _binding ?: return@post
                     bindingNow.swipeRefresh.isRefreshing = false
@@ -251,6 +380,7 @@ class DshProjectListFragment : Fragment() {
                             .putExtra(DshSessionActivity.EXTRA_SESSION_ID, sessionId)
                             .putExtra(DshSessionActivity.EXTRA_SESSION_TITLE, prompt?.takeIf { it.isNotBlank() } ?: projectTitle)
                             .putExtra(DshSessionActivity.EXTRA_SESSION_CWD, cwd.orEmpty())
+                            .putExtra(DshSessionActivity.EXTRA_BACKEND, targetBackend)
                     )
                 }
             } catch (e: Exception) {
@@ -267,16 +397,25 @@ class DshProjectListFragment : Fragment() {
         }
     }
 
+    /** Concrete backend to pin for a session; in `auto` mode uses the currently resolved one. */
+    private fun sessionBackendForIntent(): String {
+        val selected = DshBackend.normalize(settings.dshBackend)
+        if (selected != DshBackend.AUTO) return selected
+        return gatewayHealth?.autoResolvedBackend() ?: DshBackend.AUTO
+    }
+
     private fun openSession(session: DshSessionSummary) {
         startActivity(
             Intent(requireContext(), DshSessionActivity::class.java)
                 .putExtra(DshSessionActivity.EXTRA_SESSION_ID, session.sessionId)
                 .putExtra(DshSessionActivity.EXTRA_SESSION_TITLE, session.title)
                 .putExtra(DshSessionActivity.EXTRA_SESSION_CWD, session.cwd)
+                .putExtra(DshSessionActivity.EXTRA_BACKEND, sessionBackendForIntent())
         )
     }
 
     companion object {
         private const val POLL_INTERVAL_MS = 3_000L
+        private const val HEALTH_EVERY_POLLS = 3
     }
 }

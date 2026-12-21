@@ -11,9 +11,9 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * HTTP client for the DeepSeek Harness mobile bridge (`/api/v1/dsh/...`), reachable either through
- * `aidevmob-server` (port 12541) or directly on the `@aidevmob/dsh-plugin` port (12543) over an
- * FRPC tunnel or direct host:port.
+ * HTTP client for the AiDevMob agent API (`/api/v1/dsh/...`), reachable through the unified
+ * `agent-gateway` (port 12545) or `aidevmob-server` (port 12541). The backend (DSH / WorkBuddy /
+ * Doubao) is selected with the `X-Agent-Backend` header on the same endpoint.
  */
 class DshApiClient(
     private val endpointProvider: () -> EndpointInfo,
@@ -37,10 +37,25 @@ class DshApiClient(
         val baseUrl: String,
         val displayLabel: String,
         val token: String?,
-        val tunnelId: String?
+        val tunnelId: String?,
+        val backend: String = DshBackend.AUTO
     )
 
-    fun resolveEndpoint(): EndpointInfo = endpointProvider()
+    /**
+     * Pins every request from this client to one backend, overriding the endpoint provider's
+     * value. Sessions belong to the backend that created them, so the session screen pins the
+     * concrete backend instead of letting `auto` re-route mid-session.
+     */
+    var backendOverride: String? = null
+        set(value) {
+            field = value?.let { DshBackend.normalize(it) }
+        }
+
+    fun resolveEndpoint(): EndpointInfo {
+        val endpoint = endpointProvider()
+        val pinned = backendOverride
+        return if (pinned == null) endpoint else endpoint.copy(backend = pinned)
+    }
 
     fun listProjects(): List<DshProject> {
         val obj = requestJson("GET", "/api/v1/dsh/projects", null)
@@ -130,6 +145,19 @@ class DshApiClient(
         requestJson("POST", "/api/v1/dsh/sessions/$encoded/question", body)
     }
 
+    /**
+     * Reads backend availability from the gateway. Returns null when the endpoint is not the
+     * unified gateway (for example a direct plugin port) so callers can hide availability hints.
+     */
+    fun getGatewayHealth(): DshGatewayHealth? {
+        return try {
+            val obj = requestJson("GET", "/api/v1/dsh/gateway/backends", null)
+            DshJsonCodec.parseGatewayHealth(obj)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun requestJson(method: String, path: String, body: JSONObject?): JSONObject {
         val endpoint = resolveEndpoint()
         tunnelReadyCheck(endpoint)
@@ -139,6 +167,7 @@ class DshApiClient(
             connectTimeout = 8_000
             readTimeout = 15_000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Agent-Backend", DshBackend.headerValue(endpoint.backend))
             if (!endpoint.token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer ${endpoint.token}")
             }
@@ -180,6 +209,7 @@ class DshApiClient(
             return provider@{
                 val tunnelId = settings.dshTunnelId
                 val token = settings.dshToken
+                val backend = DshBackend.normalize(settings.dshBackend)
                 if (!tunnelId.isNullOrBlank()) {
                     val tunnel = tunnelStore.get(tunnelId)
                     if (tunnel != null) {
@@ -187,7 +217,8 @@ class DshApiClient(
                             baseUrl = "http://127.0.0.1:${tunnel.bindPort}",
                             displayLabel = "${tunnel.displayName} (127.0.0.1:${tunnel.bindPort})",
                             token = token,
-                            tunnelId = tunnel.id
+                            tunnelId = tunnel.id,
+                            backend = backend
                         )
                     }
                 }
@@ -197,7 +228,8 @@ class DshApiClient(
                     baseUrl = "http://$host:$port",
                     displayLabel = "$host:$port",
                     token = token,
-                    tunnelId = null
+                    tunnelId = null,
+                    backend = backend
                 )
             }
         }

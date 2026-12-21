@@ -41,6 +41,47 @@ object DshJsonCodec {
         return projects
     }
 
+    fun parseGatewayHealth(obj: JSONObject): DshGatewayHealth {
+        val backends = LinkedHashMap<String, DshBackendStatus>()
+        val backendsObj = obj.optJSONObject("backends")
+        if (backendsObj != null) {
+            val keys = backendsObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val item = backendsObj.optJSONObject(key) ?: continue
+                backends[key] = DshBackendStatus(
+                    id = key,
+                    url = item.optString("url", ""),
+                    available = item.optBoolean("available", false),
+                    service = item.optString("service", ""),
+                    version = item.optString("version", "")
+                )
+            }
+        }
+        val priority = ArrayList<String>()
+        val priorityArr = obj.optJSONArray("autoPriority")
+        if (priorityArr != null) {
+            for (i in 0 until priorityArr.length()) {
+                val value = priorityArr.optString(i)
+                if (value.isNotBlank()) priority.add(DshBackend.normalize(value))
+            }
+        }
+        val resolvedRaw = obj.optString("resolvedBackend", "")
+        val resolved = resolvedRaw
+            .takeIf { it.isNotBlank() && it != "null" }
+            ?.let { DshBackend.normalize(it) }
+        val defaultRaw = obj.optString("defaultBackend", obj.optString("backend", DshBackend.AUTO))
+        return DshGatewayHealth(
+            defaultBackend = DshBackend.normalize(defaultRaw),
+            resolvedBackend = resolved,
+            backendOverride = obj.optBoolean("backendOverride", true),
+            autoPriority = priority.ifEmpty {
+                DshBackend.ALL.filter { it != DshBackend.AUTO }
+            },
+            backends = backends
+        )
+    }
+
     fun parsePlanMode(obj: JSONObject?): DshPlanModeState {
         if (obj == null) return DshPlanModeState()
         return DshPlanModeState(

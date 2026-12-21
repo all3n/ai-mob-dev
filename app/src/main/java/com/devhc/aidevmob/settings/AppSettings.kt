@@ -3,6 +3,7 @@ package com.devhc.aidevmob.settings
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.devhc.aidevmob.dsh.DshBackend
 import com.devhc.aidevmob.frp.FrpcKernel
 
 /**
@@ -79,10 +80,29 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_DSH_PORT, DEFAULT_DSH_PORT).coerceIn(1, 65535)
         set(value) = prefs.edit().putInt(KEY_DSH_PORT, value.coerceIn(1, 65535)).apply()
 
-    /** Optional bearer token for authenticating with aidevmob-server / @aidevmob/dsh-plugin. */
+    /** Optional bearer token for authenticating with aidevmob-server / agent-gateway. */
     var dshToken: String?
         get() = prefs.getString(KEY_DSH_TOKEN, null)?.takeIf { it.isNotBlank() }
         set(value) = prefs.edit().putString(KEY_DSH_TOKEN, value?.trim().orEmpty()).apply()
+
+    /**
+     * Selected agent backend sent as `X-Agent-Backend` to the unified gateway: `auto`, `dsh`,
+     * `workbuddy`, or `doubao`. The endpoint itself stays the same single gateway port.
+     */
+    var dshBackend: String
+        get() = DshBackend.normalize(prefs.getString(KEY_DSH_BACKEND, null))
+        set(value) = prefs.edit().putString(KEY_DSH_BACKEND, DshBackend.normalize(value)).apply()
+
+    /** Unsent composer text, keyed by session, so switching apps or reopening a session keeps it. */
+    fun getSessionDraft(sessionId: String): String =
+        prefs.getString("$KEY_DSH_DRAFT_PREFIX$sessionId", null).orEmpty()
+
+    fun setSessionDraft(sessionId: String, text: String) {
+        val key = "$KEY_DSH_DRAFT_PREFIX$sessionId"
+        prefs.edit().apply {
+            if (text.isBlank()) remove(key) else putString(key, text)
+        }.apply()
+    }
 
     companion object {
         const val MIN_FONT_SIZE = 8
@@ -90,7 +110,9 @@ class AppSettings(context: Context) {
         const val DEFAULT_FONT_SIZE = 13
         const val DEFAULT_TMUX_PREFIX = 'b'
         const val DEFAULT_DSH_HOST = "127.0.0.1"
-        const val DEFAULT_DSH_PORT = 12541
+
+        /** Unified `agent-gateway` port, the single endpoint shared by DSH / WorkBuddy / Doubao. */
+        const val DEFAULT_DSH_PORT = 12545
 
         private const val KEY_FONT_SIZE = "terminalFontSize"
         private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
@@ -102,5 +124,7 @@ class AppSettings(context: Context) {
         private const val KEY_DSH_HOST = "dshHost"
         private const val KEY_DSH_PORT = "dshPort"
         private const val KEY_DSH_TOKEN = "dshToken"
+        private const val KEY_DSH_BACKEND = "dshBackend"
+        private const val KEY_DSH_DRAFT_PREFIX = "dshDraft:"
     }
 }

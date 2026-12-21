@@ -16,12 +16,20 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class DshTimelineAdapter(
     private val markdownStyler: DshMarkdownStyler,
-    private val thinkingPalette: MarkdownRenderer.Palette
+    private val thinkingPalette: MarkdownRenderer.Palette,
+    private var assistantLabel: String
 ) : RecyclerView.Adapter<DshTimelineAdapter.Holder>() {
 
     private val items = ArrayList<DshTimelineItem>()
     private val expandedThinkingSeqs = HashSet<Int>()
     private val expandedToolSeqs = HashSet<Int>()
+
+    /** Updates the assistant role label (e.g. after `auto` resolves to a different backend). */
+    fun updateAssistantLabel(label: String) {
+        if (label == assistantLabel) return
+        assistantLabel = label
+        notifyDataSetChanged()
+    }
 
     fun submit(timeline: List<DshTimelineItem>, activeStream: DshActiveStream?) {
         val next = ArrayList<DshTimelineItem>(timeline.size + 1)
@@ -208,9 +216,15 @@ class DshTimelineAdapter(
                         ContextCompat.getColor(ctx, R.color.brand_surface_variant)
                     )
                     binding.textRole.text = when {
-                        item.seq == STREAMING_SEQ -> ctx.getString(R.string.dsh_role_assistant_streaming)
-                        item.interrupted -> ctx.getString(R.string.dsh_role_assistant_interrupted)
-                        else -> ctx.getString(R.string.dsh_role_assistant)
+                        item.seq == STREAMING_SEQ -> ctx.getString(
+                            R.string.dsh_role_assistant_streaming_fmt,
+                            assistantLabel
+                        )
+                        item.interrupted -> ctx.getString(
+                            R.string.dsh_role_assistant_interrupted_fmt,
+                            assistantLabel
+                        )
+                        else -> assistantLabel
                     }
                     binding.textRole.setTextColor(
                         ContextCompat.getColor(ctx, R.color.brand_primary)
