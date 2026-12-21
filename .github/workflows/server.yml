@@ -101,3 +101,19 @@ jobs:
             tail -n 200 test-output.log 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          node - <<'NODE'
+          const fs = require('fs')
+          let text = ''
+          try {
+            text = fs.readFileSync('test-output.log', 'utf8')
+          } catch (err) {
+            text = `could not read test-output.log: ${err.message}`
+          }
+          text = text
+            .replace(/\x1b\[[0-9;]*m/g, '')
+            .split(/\r?\n/)
+            .slice(-150)
+            .join('\n')
+            .slice(-4500)
+          console.log('::error::' + text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'))
+          NODE
