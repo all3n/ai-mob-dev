@@ -11,7 +11,7 @@ An Android client for driving the tmux session on your computer from your phone:
 - **Tunnels** — two levels: a *server* holds an frps endpoint (address, port, auth token), and each *tunnel* is an STCP visitor under one of them (proxy name, secret key, local port), so visitors sharing an frps describe it once. Each tunnel runs independently on its own local port and can use either the stable Go executable or the in-process C++ preview core, selected in Settings. Only frpc ever runs on the phone
 - **Automatic tunnelling** — a connection can be bound to a tunnel; opening its terminal starts that tunnel if needed and waits for it to come up
 - **Terminal** — a full VT100 terminal (Termux's terminal-view / terminal-emulator) plus an extra key row (arrows ←↓↑→ repeat when held, and their encoding follows the foreground program's application-cursor mode, so they work inside vim / less), with automatic reconnection that resumes losslessly when tmux is in play
-- **Agent (DeepSeek Harness)** — native mobile tab for browsing local `deepseek-harness` projects and sessions over FRPC or direct HTTP, streaming live reasoning and Markdown replies, collapsible thinking/tool outputs, Slash commands & Skills autocomplete (`/`), Review Mode switching (Permission Presets + Plan Mode), sending `queue` or `steer` prompts, cancelling turns, approving tool calls (with full tool arguments and desktop waterfall co-existence), and answering multi-question batches with persistent drafts
+- **Agent (DeepSeek Harness / WorkBuddy / Doubao)** — native mobile tab for browsing local projects and sessions through one configurable API gateway backed by `deepseek-harness`, WorkBuddy Code CLI, or Doubao CLI (ACP; local ACP sessions only, approvals supported, steering downgraded to queued turns), over FRPC or direct HTTP, streaming live reasoning and Markdown replies, collapsible thinking/tool outputs, Slash commands & Skills autocomplete (`/`), Review Mode switching (Permission Presets + Plan Mode), sending `queue` or `steer` prompts, cancelling turns, approving tool calls (with full tool arguments and desktop waterfall co-existence), and answering multi-question batches with persistent drafts
 - **Languages** — English and 简体中文, following the system by default and switchable in settings (on Android 13+ it also plugs into the system's per-app language setting)
 - **Settings** — FRPC kernel selection, self-diagnostics (is frpc executable, and does actually running it report a version; did BouncyCastle get swapped in; network, permissions, and any connection missing its credential), global options (terminal font size, keep screen on, startup permission prompt, language), version and signing fingerprint, in-app update check and install, and help
 
@@ -80,9 +80,40 @@ authentication details.
 ./scripts/link_dsh.sh
 ```
 
-On Windows, run `dsh-plugin\install.bat` instead. It detects the installed Windows DeepSeek Harness (Desktop, `dsh` on `PATH`, or a source checkout) and registers the plugin in `%DSH_HOME%\cordis.patch.yml` (default `%USERPROFILE%\.dsh`).
+On Windows, run `dsh-plugin\install.bat` instead — or simply run the root `install.bat` to register the plugin and the unified gateway in one go. It detects the installed Windows DeepSeek Harness (Desktop, `dsh` on `PATH`, or a source checkout) and registers the plugin in `%DSH_HOME%\cordis.patch.yml` (default `%USERPROFILE%\.dsh`).
 
 This adds the plugin to `~/.dsh/cordis.patch.yml`. When DeepSeek Harness runs, the plugin serves `/api/v1/dsh/*` on `127.0.0.1:12543` (also reverse-proxied by `aidevmob-server` on `127.0.0.1:12541/api/v1/dsh/*`) and registers `http://127.0.0.1:12542/mcp` with `mcpManager`. From the **Agent** tab in the Android app, you can browse projects and sessions, view live session progress, send prompts (`queue` / `steer`), stop active turns, and approve tool calls or answer agent questions.
+
+### Unified agent API gateway (`agent-gateway/`)
+
+`agent-gateway/` is a single Node process that exposes one stable mobile API — `/api/v1/dsh/*` — and forwards it to whichever backend is configured:
+
+```bash
+# Pin the DSH backend (auto is the default)
+cd agent-gateway && npm start
+
+# WorkBuddy backend (codebuddy --serve must already be running)
+AGENT_BACKEND=workbuddy \
+WORKBUDDY_UPSTREAM=http://127.0.0.1:12544 \
+AGENT_API_TOKEN=mob-secret \
+AGENT_UPSTREAM_TOKEN=bridge-secret \
+npm start
+
+# Doubao backend (doubao CLI logged in; doubao-plugin/ must already be running)
+AGENT_BACKEND=doubao \
+DOUBAO_UPSTREAM=http://127.0.0.1:12546 \
+AGENT_API_TOKEN=mob-secret \
+AGENT_UPSTREAM_TOKEN=bridge-secret \
+npm start
+```
+
+It listens on `127.0.0.1:12545` — one port shared by all three backends. `AGENT_BACKEND` defaults to `auto`, which probes each upstream's `/healthz` in `AGENT_AUTO_PRIORITY` order (`dsh,workbuddy,doubao`) and picks the first available one; you can also pin `dsh`, `workbuddy`, or `doubao`, or override per request with `X-Agent-Backend: auto|dsh|workbuddy|doubao`. The upstreams are `@aidevmob/dsh-plugin` (`:12543`), the `workbuddy-plugin/` bridge (`:12544`, backed by `codebuddy --serve`), and the `doubao-plugin/` ACP bridge (`:12546`, backed by `doubao acp serve`). `GET /api/v1/dsh/gateway/backends` reports which backends are online and which one `auto` currently resolves to.
+
+The Android **Agent** tab connects to this one endpoint (default `127.0.0.1:12545`) and shows a backend chip row (**Auto / DSH / WorkBuddy / Doubao**) with online/offline dots, so switching backends needs no reconfiguration. Session polling is incremental (`afterSeq`), faster while a turn is running and slower when idle, and keeps unsent drafts, a "back to latest" button and connection-loss banner. `aidevmob-server` can still front the gateway with `--agent-addr 127.0.0.1:12545`. See `agent-gateway/README.md` and `doubao-plugin/README.md` for setup, prerequisites and known Doubao gaps (existing desktop/cloud history is not importable, and `steer` is queued as a new turn).
+
+### One-click install (`install.bat` / `install.sh`)
+
+Run `install.bat` on Windows (or `./install.sh` on macOS/Linux) from the repository root. It checks Node.js 18+, registers the DSH plugin when available, detects WorkBuddy and Doubao CLIs, writes `~/.aidevmob/agent-gateway.env`, registers logon autostart and starts the gateway on `127.0.0.1:12545`. Useful flags: `--backend auto|dsh|workbuddy|doubao`, `--gateway-only`, `--skip-dsh`, `--no-autostart`, `--no-start`, `--install-doubao-cli`, `--dry-run`. The existing `dsh-plugin/install.bat` and `scripts/link_dsh.sh` now call this gateway setup after registering the plugin, unless `--skip-gateway` is passed. Manage the gateway later with `node scripts/agent-gateway-ctl.mjs status|start|stop|restart|configure|install-autostart|uninstall-autostart`.
 
 ### C++ FRPC preview
 

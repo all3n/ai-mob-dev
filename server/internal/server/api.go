@@ -9,28 +9,34 @@ import (
 	"strings"
 )
 
-const DefaultDSHAddr = "127.0.0.1:12543"
+const DefaultAgentAddr = "127.0.0.1:12545"
 
 type API struct {
-	store   *Store
-	token   string
-	dshAddr string
-	proxy   *PreviewProxy
+	store     *Store
+	token     string
+	agentAddr string
+	proxy     *PreviewProxy
 }
 
 func NewAPI(store *Store, token string) *API {
-	return NewAPIWithDSH(store, token, DefaultDSHAddr)
+	return NewAPIWithAgent(store, token, DefaultAgentAddr)
 }
 
+// NewAPIWithDSH is kept as a compatibility alias. The address now points at the unified agent
+// gateway, which still accepts the canonical /api/v1/dsh/* routes.
 func NewAPIWithDSH(store *Store, token string, dshAddr string) *API {
-	if strings.TrimSpace(dshAddr) == "" {
-		dshAddr = DefaultDSHAddr
+	return NewAPIWithAgent(store, token, dshAddr)
+}
+
+func NewAPIWithAgent(store *Store, token string, agentAddr string) *API {
+	if strings.TrimSpace(agentAddr) == "" {
+		agentAddr = DefaultAgentAddr
 	}
 	return &API{
-		store:   store,
-		token:   token,
-		dshAddr: dshAddr,
-		proxy:   NewPreviewProxy(store),
+		store:     store,
+		token:     token,
+		agentAddr: agentAddr,
+		proxy:     NewPreviewProxy(store),
 	}
 }
 
@@ -51,8 +57,8 @@ func (api *API) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 		writeError(writer, http.StatusUnauthorized, "missing or invalid bearer token")
 		return
 	}
-	if request.URL.Path == "/api/v1/dsh" || strings.HasPrefix(request.URL.Path, "/api/v1/dsh/") {
-		api.serveDSH(writer, request)
+	if isAgentPath(request.URL.Path) {
+		api.serveAgent(writer, request)
 		return
 	}
 	if strings.HasPrefix(request.URL.Path, "/api/v1/") || request.URL.Path == "/api/v1" {
@@ -62,14 +68,27 @@ func (api *API) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	api.proxy.ServeHTTP(writer, request)
 }
 
-func (api *API) serveDSH(writer http.ResponseWriter, request *http.Request) {
-	targetURL := api.dshAddr
+func isAgentPath(path string) bool {
+	for _, prefix := range []string{"/api/v1/dsh", "/api/v1/workbuddy", "/api/v1/doubao", "/api/v1/agent"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (api *API) serveAgent(writer http.ResponseWriter, request *http.Request) {
+	api.serveUpstream(writer, request, api.agentAddr, "agent gateway", "agent API gateway")
+}
+
+func (api *API) serveUpstream(writer http.ResponseWriter, request *http.Request, addr string, label string, description string) {
+	targetURL := addr
 	if !strings.Contains(targetURL, "://") {
 		targetURL = "http://" + targetURL
 	}
 	target, err := url.Parse(targetURL)
 	if err != nil {
-		writeError(writer, http.StatusBadGateway, fmt.Sprintf("invalid dsh upstream address: %v", err))
+		writeError(writer, http.StatusBadGateway, fmt.Sprintf("invalid %s upstream address: %v", label, err))
 		return
 	}
 	reverseProxy := httputil.NewSingleHostReverseProxy(target)
@@ -80,7 +99,7 @@ func (api *API) serveDSH(writer http.ResponseWriter, request *http.Request) {
 		req.Host = target.Host
 	}
 	reverseProxy.ErrorHandler = func(writer http.ResponseWriter, _ *http.Request, err error) {
-		writeError(writer, http.StatusBadGateway, fmt.Sprintf("deepseek-harness plugin unavailable on %s: %v", api.dshAddr, err))
+		writeError(writer, http.StatusBadGateway, fmt.Sprintf("%s unavailable on %s: %v", description, addr, err))
 	}
 	reverseProxy.ServeHTTP(writer, request)
 }

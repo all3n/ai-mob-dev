@@ -191,6 +191,9 @@ export function buildSessionDigest(events = [], header = {}) {
           existing.status = isError ? 'error' : 'completed'
           existing.resultText = resultText.slice(0, 2000)
           existing.isError = isError
+          // Incremental polling filters on updatedSeq so an item that was refined by a later
+          // event is re-sent even though its display seq (and position) stays unchanged.
+          existing.updatedSeq = Math.max(existing.updatedSeq ?? existing.seq, seq)
         } else {
           items.push({
             seq,
@@ -239,6 +242,7 @@ export function buildSessionDigest(events = [], header = {}) {
           existing.status = isError ? 'error' : 'completed'
           existing.resultText = resultText.slice(0, 2000)
           existing.isError = isError
+          existing.updatedSeq = Math.max(existing.updatedSeq ?? existing.seq, seq)
         } else {
           items.push({
             seq,
@@ -782,7 +786,7 @@ export class DshMobBridge {
     const digest = buildSessionDigest(data.events, data.header)
     const running = this.isSessionRunning(sessionId, digest.turnOpen)
     const filteredItems = afterSeq >= 0
-      ? digest.items.filter(item => item.seq > afterSeq)
+      ? digest.items.filter(item => (item.updatedSeq ?? item.seq) > afterSeq)
       : digest.items
 
     const agents = this.getService('agents')

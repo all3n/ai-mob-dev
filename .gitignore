@@ -29,3 +29,6 @@ keystore.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Local agent workspace metadata
+.workbuddy/

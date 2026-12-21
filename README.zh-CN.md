@@ -11,7 +11,7 @@
 - **隧道管理**：分两层——「服务器」保存 frps 的地址/端口/token，「隧道」是挂在某台服务器下的 STCP visitor（proxy 名 / secretKey / 本地端口）。同一台 frps 下的多条隧道只需描述一次端点。每条隧道使用独立本地端口，可在设置里选择稳定的 Go 可执行内核或进程内 C++ 预览内核，并单独启停、查看日志。手机上只跑 frpc，不跑 frps
 - **自动打隧道**：连接可关联某条隧道，进入终端时若隧道未启动会自动拉起并等待就绪
 - **终端**：VT100 全功能终端（基于 Termux 的 terminal-view / terminal-emulator），附加功能键行（方向键 ←↓↑→ 长按连发，编码跟随程序的 application cursor 模式，vim / less 里也能用）、断线自动重连（配合 tmux 可无损续接）
-- **项目（DeepSeek Harness 移动端）**：原生 Agent 标签页，可经由 FRPC 隧道或直连查看所有 `deepseek-harness` 项目与会话进度，实时展示思考流与 Markdown 回复（支持折叠长思考过程与工具输出）、Slash 命令与 Skills 自动补全（支持 `/压缩`、`/计划`、`/权限` 等中英文命令）、审核模式切换（权限预设 + 计划模式）、发送排队（`queue`）或插话（`steer`）指令、停止运行轮次、带完整工具参数且与桌面端并存抢占的工具审批，以及带草稿保存的多问题批量问答表单
+- **项目（DeepSeek Harness / WorkBuddy / 豆包移动端）**：原生 Agent 标签页，经由一个可配置的统一 API 网关查看 `deepseek-harness`、WorkBuddy Code CLI 或豆包 CLI（ACP 模式；仅本机 ACP 会话、支持工具审批、插话降级为排队新轮次）的项目与会话进度，支持 FRPC 隧道或直连；实时展示思考流与 Markdown 回复（支持折叠长思考过程与工具输出）、Slash 命令与 Skills 自动补全（支持 `/压缩`、`/计划`、`/权限` 等中英文命令）、审核模式切换（权限预设 + 计划模式）、发送排队（`queue`）或插话（`steer`）指令、停止运行轮次、带完整工具参数且与桌面端并存抢占的工具审批，以及带草稿保存的多问题批量问答表单
 - **多语言**：中文 / English，跟随系统，也可以在设置里手动切（Android 13+ 同时接入系统的「应用语言」设置）
 - **设置**：FRPC 内核切换、环境自检（frpc 是否可执行并真的跑一次拿版本、BouncyCastle 是否替换成功、网络、权限、以及有没有连接漏配认证）、全局配置（终端字号、屏幕常亮、启动权限提示、语言）、版本与签名指纹、应用内检查更新与升级、帮助
 
@@ -75,11 +75,42 @@ go run ./cmd/aidevmob-server \
 ./scripts/link_dsh.sh
 ```
 
-在 Windows 上直接运行 `dsh-plugin\install.bat`。它会识别已安装的 Windows 版 DeepSeek Harness（桌面版、`PATH` 上的 `dsh` 或源码目录），并把插件注册到 `%DSH_HOME%\cordis.patch.yml`（默认 `%USERPROFILE%\.dsh`）。
+在 Windows 上可直接运行仓库根目录的 `install.bat` 一键注册插件并配置统一网关；也可以单独运行 `dsh-plugin\install.bat`（注册完插件后会自动接着配置网关，传入 `--skip-gateway` 可跳过）。它会识别已安装的 Windows 版 DeepSeek Harness（桌面版、`PATH` 上的 `dsh` 或源码目录），并把插件注册到 `%DSH_HOME%\cordis.patch.yml`（默认 `%USERPROFILE%\.dsh`）。
 
 执行后会在 `~/.dsh/cordis.patch.yml` 注册插件：
 - 在 `127.0.0.1:12543` 提供 `/api/v1/dsh/*` 接口（同时由 `aidevmob-server` 的 `127.0.0.1:12541/api/v1/dsh/*` 自动反向代理），供手机端「项目 (Agent)」标签页查看所有项目（Workspace）与会话最新进度、新建会话、发送 Prompt（排队 `queue` / 插话 `steer`）、停止运行轮次，以及直接响应工具审批（Approval）与 Agent 提问（AskUserQuestion）。
 - 自动将 `aidevmob-server` 的 MCP 地址（`http://127.0.0.1:12542/mcp`）注册进 DeepSeek Harness 的 `mcpManager`。
+
+### 统一 Agent API 网关（`agent-gateway/`）
+
+`agent-gateway/` 是单个 Node 进程，对手机只暴露一个固定接口 `/api/v1/dsh/*`，再按配置转发到实际后端：
+
+```bash
+# 固定使用 DSH 后端（默认 auto）
+cd agent-gateway && npm start
+
+# 使用 WorkBuddy 后端（需先运行 codebuddy --serve）
+AGENT_BACKEND=workbuddy \
+WORKBUDDY_UPSTREAM=http://127.0.0.1:12544 \
+AGENT_API_TOKEN=mob-secret \
+AGENT_UPSTREAM_TOKEN=bridge-secret \
+npm start
+
+# 使用豆包后端（需先登录 doubao CLI，并启动 doubao-plugin/）
+AGENT_BACKEND=doubao \
+DOUBAO_UPSTREAM=http://127.0.0.1:12546 \
+AGENT_API_TOKEN=mob-secret \
+AGENT_UPSTREAM_TOKEN=bridge-secret \
+npm start
+```
+
+网关监听 `127.0.0.1:12545`——三个后端共用的唯一端口。`AGENT_BACKEND` 默认 `auto`，按 `AGENT_AUTO_PRIORITY` 顺序（默认 `dsh,workbuddy,doubao`）并行探测各上游 `/healthz` 并选择第一个在线的后端；也可以固定为 `dsh`、`workbuddy` 或 `doubao`，或用单请求头 `X-Agent-Backend: auto|dsh|workbuddy|doubao` 覆盖。上游分别是 `@aidevmob/dsh-plugin`（`:12543`）、`workbuddy-plugin/` 桥接服务（`:12544`，背后是 `codebuddy --serve`）和 `doubao-plugin/` ACP 桥接服务（`:12546`，背后是 `doubao acp serve`）。`GET /api/v1/dsh/gateway/backends` 返回各后端在线状态与 `auto` 当前解析到的后端。
+
+Android「智能体」页只连这一个端点（默认 `127.0.0.1:12545`），顶部提供 **自动 / DSH / WorkBuddy / 豆包** 后端切换条并显示在线圆点，切换后端不需要改连接配置。会话页改为增量轮询（`afterSeq`），运行中加快、空闲时降频，并支持未发送草稿保存、「回到最新」按钮和断线提示横幅。`aidevmob-server` 仍可用 `--agent-addr 127.0.0.1:12545` 代理网关。配置项、前置条件与豆包已知限制（桌面端/云端历史不可导入、`steer` 会作为排队新轮次发送）见 `agent-gateway/README.md` 和 `doubao-plugin/README.md`。
+
+### 一键安装（`install.bat` / `install.sh`）
+
+在仓库根目录运行 `install.bat`（Windows）或 `./install.sh`（macOS/Linux）：检查 Node.js 18+、在可用时注册 DSH 插件、探测 WorkBuddy 与豆包 CLI、写入 `~/.aidevmob/agent-gateway.env`、注册登录自启动并启动 `127.0.0.1:12545` 上的网关。常用参数：`--backend auto|dsh|workbuddy|doubao`、`--gateway-only`、`--skip-dsh`、`--no-autostart`、`--no-start`、`--install-doubao-cli`、`--dry-run`。原有的 `dsh-plugin/install.bat` 与 `scripts/link_dsh.sh` 在注册完插件后也会自动调用网关配置，除非传入 `--skip-gateway`。后续可用 `node scripts/agent-gateway-ctl.mjs status|start|stop|restart|configure|install-autostart|uninstall-autostart` 管理网关。
 
 ### C++ FRPC 预览内核
 

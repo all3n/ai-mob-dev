@@ -189,6 +189,29 @@ func TestAPIProxiesDSHPluginRoutes(t *testing.T) {
 	}
 }
 
+func TestAPIProxiesAgentGatewayRoutes(t *testing.T) {
+	agentUpstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/api/v1/dsh/projects" {
+			t.Errorf("agent path = %q, want /api/v1/dsh/projects", request.URL.Path)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(`{"projects":[{"id":"gw1","title":"agent gateway"}]}`))
+	}))
+	defer agentUpstream.Close()
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/dsh/projects", nil)
+	recorder := httptest.NewRecorder()
+	NewAPIWithAgent(NewStore(StoreLimits{}), "", agentUpstream.URL).Handler().ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"title":"agent gateway"`) {
+		t.Fatalf("body = %q, want agent gateway project title", recorder.Body.String())
+	}
+}
+
 func TestAPIProxiesDSHPostAndStreamsSSEImmediately(t *testing.T) {
 	releaseSecondEvent := make(chan struct{})
 	dshUpstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -228,7 +251,7 @@ func TestAPIProxiesDSHPostAndStreamsSSEImmediately(t *testing.T) {
 	}))
 	defer dshUpstream.Close()
 
-	gateway := httptest.NewServer(NewAPIWithDSH(NewStore(StoreLimits{}), "mob-secret", dshUpstream.URL).Handler())
+	gateway := httptest.NewServer(NewAPIWithAgent(NewStore(StoreLimits{}), "mob-secret", dshUpstream.URL).Handler())
 	defer gateway.Close()
 
 	// 1. Verify POST body, auth header, and non-200 status/body passthrough

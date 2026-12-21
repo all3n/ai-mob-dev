@@ -315,6 +315,29 @@ test('prompt admission passes the current host cancellation contract, including 
   ])
 })
 
+test('incremental session detail re-sends items refined by later events and respects the cursor', async () => {
+  const { ctx } = createMockDshContext()
+  const bridge = new DshMobBridge(ctx)
+
+  const full = await bridge.getSessionDetail('session-1')
+  const toolCall = full.items.find(item => item.kind === 'tool_call' && item.callId === 'call-1')
+  assert.equal(full.session.cursor, 6)
+  assert.equal(toolCall.seq, 3)
+  assert.equal(toolCall.updatedSeq, 4)
+  assert.equal(toolCall.status, 'completed')
+
+  // Polling from before the tool result must re-emit the refined call item even though its seq
+  // (display position) is still 3.
+  const refined = await bridge.getSessionDetail('session-1', 3)
+  const refinedCall = refined.items.find(item => item.callId === 'call-1')
+  assert.equal(refinedCall.status, 'completed')
+  assert.equal(refinedCall.resultText, 'BUILD SUCCESSFUL in 2s')
+
+  // Polling from the returned cursor must not resend anything already delivered.
+  const afterCursor = await bridge.getSessionDetail('session-1', full.session.cursor)
+  assert.deepEqual(afterCursor.items, [])
+})
+
 test('live text and reasoning use host assistant frames and clear on settlement/disposal', async () => {
   const { ctx, agent1, emit } = createCurrentHostContext()
   const bridge = new DshMobBridge(ctx)

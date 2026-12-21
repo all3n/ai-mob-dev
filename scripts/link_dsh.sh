@@ -1,6 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SKIP_GATEWAY=0
+for arg in "$@"; do
+  case "${arg}" in
+    --skip-gateway)
+      SKIP_GATEWAY=1
+      ;;
+    -h|--help)
+      cat <<'EOF'
+Usage: ./scripts/link_dsh.sh [--skip-gateway]
+
+Links @aidevmob/dsh-plugin into ~/.dsh/cordis.patch.yml and profile HMR roots.
+By default it then runs the repository root install.sh --gateway-only to set
+up the single-port agent gateway (dsh / workbuddy / doubao).
+EOF
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: ${arg}" >&2
+      exit 2
+      ;;
+  esac
+done
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUGIN_DIR="${REPO_ROOT}/dsh-plugin"
 PLUGIN_ENTRY="${PLUGIN_DIR}/src/index.js"
@@ -64,4 +87,15 @@ fi
 echo "Linked @aidevmob/dsh-plugin -> ${PATCH_FILE}"
 if [[ -d "${DSH_REPO}" ]]; then
   echo "Detected deepseek-harness at ${DSH_REPO}"
+fi
+
+if [[ "${SKIP_GATEWAY}" -eq 0 && -f "${REPO_ROOT}/install.sh" ]]; then
+  echo
+  echo "Installing unified agent gateway on port 12545 (one-click)..."
+  if bash "${REPO_ROOT}/install.sh" --gateway-only --no-pause; then
+    echo "Gateway health check: http://127.0.0.1:12545/healthz"
+  else
+    echo "[WARN] Unified agent gateway setup did not complete." >&2
+    echo "       Run ./install.sh --gateway-only to retry." >&2
+  fi
 fi
