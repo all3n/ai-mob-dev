@@ -88,4 +88,16 @@ jobs:
           node-version: "22"
 
       - name: Run tests
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-output.log
+
+      - name: Publish failure output
+        if: failure()
+        run: |
+          {
+            echo "### Failure output (${{ matrix.package }})"
+            echo '```'
+            tail -n 200 test-output.log 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
