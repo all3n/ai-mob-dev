@@ -77,7 +77,7 @@ class DshIntegrationTest {
         )
         assertEquals(DshBackend.DSH, fixedDefault.resolvedBackend)
         assertEquals(DshBackend.WORKBUDDY, fixedDefault.autoResolvedBackend())
-        assertTrue(fixedDefault.isAvailable("auto"))
+        assertTrue(fixedDefault.isAvailable("auto") == true)
 
         val noBackend = DshJsonCodec.parseGatewayHealth(
             JSONObject("""{"resolvedBackend": null, "backends": {}}""")
