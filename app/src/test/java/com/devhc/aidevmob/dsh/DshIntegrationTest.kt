@@ -18,6 +18,190 @@ import kotlin.concurrent.thread
 class DshIntegrationTest {
 
     @Test
+    fun backendModelNormalizesAndParsesGatewayHealth() {
+        assertEquals("auto", DshBackend.normalize(null))
+        assertEquals("auto", DshBackend.normalize("unknown"))
+        assertEquals("workbuddy", DshBackend.normalize(" WorkBuddy "))
+        assertEquals("doubao", DshBackend.headerValue("DOUBAO"))
+        assertTrue(DshBackend.isAuto("AUTO"))
+        assertFalse(DshBackend.isAuto("dsh"))
+        assertEquals(
+            listOf("auto", "dsh", "workbuddy", "doubao"),
+            DshBackend.ALL
+        )
+
+        val raw = JSONObject(
+            """
+            {
+              "defaultBackend": "auto",
+              "resolvedBackend": "workbuddy",
+              "backendOverride": true,
+              "autoPriority": ["workbuddy", "dsh", "doubao"],
+              "backends": {
+                "dsh": { "url": "http://127.0.0.1:12543", "available": true, "service": "dsh-plugin", "version": "0.1.0" },
+                "workbuddy": { "url": "http://127.0.0.1:12544", "available": true, "service": "workbuddy-plugin", "version": "0.1.0" },
+                "doubao": { "url": "http://127.0.0.1:12546", "available": false, "service": "doubao-plugin", "version": "0.1.0" }
+              }
+            }
+            """.trimIndent()
+        )
+        val health = DshJsonCodec.parseGatewayHealth(raw)
+        assertEquals(DshBackend.AUTO, health.defaultBackend)
+        assertEquals(DshBackend.WORKBUDDY, health.resolvedBackend)
+        assertTrue(health.hasBackendStatus)
+        assertEquals(3, health.backends.size)
+        assertEquals("dsh-plugin", health.backends["dsh"]?.service)
+        assertEquals(true, health.isAvailable("dsh"))
+        assertEquals(false, health.isAvailable("doubao"))
+        assertEquals(true, health.isAvailable("auto"))
+        assertEquals(DshBackend.WORKBUDDY, health.autoResolvedBackend())
+        assertEquals(listOf("workbuddy", "dsh", "doubao"), health.autoPriority)
+
+        // The process-level default may be a fixed backend; an `auto` request still resolves by
+        // priority/availability, so the app must not display the fixed default as auto's choice.
+        val fixedDefault = DshJsonCodec.parseGatewayHealth(
+            JSONObject(
+                """
+                {
+                  "defaultBackend": "dsh",
+                  "resolvedBackend": "dsh",
+                  "autoPriority": ["workbuddy", "dsh", "doubao"],
+                  "backends": {
+                    "dsh": { "available": false },
+                    "workbuddy": { "available": true },
+                    "doubao": { "available": false }
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+        assertEquals(DshBackend.DSH, fixedDefault.resolvedBackend)
+        assertEquals(DshBackend.WORKBUDDY, fixedDefault.autoResolvedBackend())
+        assertTrue(fixedDefault.isAvailable("auto") == true)
+
+        val noBackend = DshJsonCodec.parseGatewayHealth(
+            JSONObject("""{"resolvedBackend": null, "backends": {}}""")
+        )
+        assertFalse(noBackend.hasBackendStatus)
+        assertEquals(false, noBackend.isAvailable("auto"))
+        assertNull(noBackend.resolvedBackend)
+        assertNull(noBackend.autoResolvedBackend())
+    }
+
+    @Test
+    fun apiClientBackendOverridePinsEndpointBackend() {
+        val client = DshApiClient(
+            endpointProvider = {
+                DshApiClient.EndpointInfo(
+                    baseUrl = "http://127.0.0.1:12545",
+                    displayLabel = "gateway",
+                    token = null,
+                    tunnelId = null,
+                    backend = DshBackend.AUTO
+                )
+            },
+            tunnelReadyCheck = {}
+        )
+        assertEquals(DshBackend.AUTO, client.resolveEndpoint().backend)
+        client.backendOverride = "Doubao"
+        assertEquals(DshBackend.DOUBAO, client.resolveEndpoint().backend)
+        client.backendOverride = null
+        assertEquals(DshBackend.AUTO, client.resolveEndpoint().backend)
+    }
+
+    @Test
+    fun apiClientSendsSelectedBackendHeaderAndReadsGatewayHealth() {
+        val paths = ArrayList<String>()
+        val capturedBackends = ArrayList<String>()
+        val serverSocket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val worker = thread(isDaemon = true) {
+            repeat(2) { index ->
+                serverSocket.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                    val requestLine = reader.readLine().orEmpty()
+                    paths.add(requestLine.split(" ").getOrElse(1) { "" })
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.lowercase().startsWith("x-agent-backend:")) {
+                            capturedBackends.add(line.substringAfter(':').trim())
+                        }
+                    }
+                    val body = if (index == 0) {
+                        """{"defaultBackend":"auto","resolvedBackend":"workbuddy","autoPriority":["workbuddy","dsh","doubao"],"backends":{"workbuddy":{"available":true,"service":"workbuddy-plugin","version":"0.1.0"}}}"""
+                    } else {
+                        """{"projects":[]}"""
+                    }
+                    val respBytes = body.toByteArray(Charsets.UTF_8)
+                    val header = buildString {
+                        append("HTTP/1.1 200 OK\r\n")
+                        append("Content-Type: application/json; charset=utf-8\r\n")
+                        append("Content-Length: ${respBytes.size}\r\n")
+                        append("Connection: close\r\n\r\n")
+                    }.toByteArray(Charsets.UTF_8)
+                    socket.getOutputStream().apply {
+                        write(header)
+                        write(respBytes)
+                        flush()
+                    }
+                }
+            }
+        }
+        try {
+            val port = serverSocket.localPort
+            val client = DshApiClient(
+                endpointProvider = {
+                    DshApiClient.EndpointInfo(
+                        baseUrl = "http://127.0.0.1:$port",
+                        displayLabel = "127.0.0.1:$port",
+                        token = null,
+                        tunnelId = null,
+                        backend = DshBackend.WORKBUDDY
+                    )
+                },
+                tunnelReadyCheck = {}
+            )
+            val health = client.getGatewayHealth()
+            assertNotNull(health)
+            assertEquals("workbuddy", health!!.resolvedBackend)
+            assertEquals(true, health.isAvailable("workbuddy"))
+            assertEquals(0, client.listProjects().size)
+
+            assertEquals(listOf("/api/v1/dsh/gateway/backends", "/api/v1/dsh/projects"), paths)
+            assertEquals(listOf("workbuddy", "workbuddy"), capturedBackends)
+            worker.join(2_000)
+        } finally {
+            serverSocket.close()
+        }
+    }
+
+    @Test
+    fun timelineMergeAppendsNewItemsAndReplacesRefinedOnes() {
+        val existing = listOf(
+            DshTimelineItem(seq = 1, timestamp = 10, kind = "user_message", role = "user", text = "hi"),
+            DshTimelineItem(
+                seq = 2, timestamp = 20, kind = "tool_call", role = "assistant",
+                callId = "call-1", toolName = "bash", status = "running"
+            )
+        )
+        val incoming = listOf(
+            DshTimelineItem(
+                seq = 2, timestamp = 20, kind = "tool_call", role = "assistant",
+                callId = "call-1", toolName = "bash", status = "completed", resultText = "ok"
+            ),
+            DshTimelineItem(seq = 3, timestamp = 30, kind = "assistant_message", role = "assistant", text = "done")
+        )
+        val merged = DshTimelineMerge.merge(existing, incoming)
+        assertEquals(listOf(1, 2, 3), merged.map { it.seq })
+        assertEquals("completed", merged[1].status)
+        assertEquals("done", merged[2].text)
+        assertEquals(3, DshTimelineMerge.maxSeq(merged))
+        // Same key must not be duplicated when a poll overlaps.
+        assertEquals(3, DshTimelineMerge.merge(merged, incoming).size)
+        assertEquals(merged, DshTimelineMerge.merge(merged, emptyList()))
+    }
+
+    @Test
     fun parseSessionDetailPreservesQuestionDetailIntentStateAndStream() {
         val raw = JSONObject(
             """

@@ -1,0 +1,28 @@
+{
+  "name": "@aidevmob/doubao-bridge",
+  "version": "0.1.0",
+  "description": "AiDevMob mobile bridge for Doubao CLI ACP sessions: maps `doubao acp serve` JSON-RPC to the AiDevMob agent API used by the Android client.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "aidevmob-doubao-bridge": "src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/bridge.test.mjs test/live-protocol.test.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

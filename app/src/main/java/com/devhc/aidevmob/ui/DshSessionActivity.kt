@@ -23,9 +23,11 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.devhc.aidevmob.R
 import com.devhc.aidevmob.databinding.ActivityDshSessionBinding
 import com.devhc.aidevmob.dsh.DshApiClient
+import com.devhc.aidevmob.dsh.DshBackend
 import com.devhc.aidevmob.dsh.DshPendingApproval
 import com.devhc.aidevmob.dsh.DshPendingQuestion
 import com.devhc.aidevmob.dsh.DshPermissionOption
@@ -36,6 +38,9 @@ import com.devhc.aidevmob.dsh.DshSessionCapabilities
 import com.devhc.aidevmob.dsh.DshSessionDetail
 import com.devhc.aidevmob.dsh.DshSlashEntry
 import com.devhc.aidevmob.dsh.DshSlashMatcher
+import com.devhc.aidevmob.dsh.DshTimelineItem
+import com.devhc.aidevmob.dsh.DshTimelineMerge
+import com.devhc.aidevmob.settings.AppSettings
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -53,9 +58,19 @@ class DshSessionActivity : AppCompatActivity() {
     private lateinit var markdownPalette: MarkdownRenderer.Palette
 
     private var sessionId: String = ""
+    private lateinit var settings: AppSettings
+    private var backend: String = DshBackend.AUTO
     private var lastItemCount: Int = 0
     private var lastStreamLength: Int = 0
     private var isRunning: Boolean = false
+    private var isSendingPrompt: Boolean = false
+    private var isExecutingCommand: Boolean = false
+    private var hasPendingInteraction: Boolean = false
+    private var accumulatedItems: List<DshTimelineItem> = emptyList()
+    private var lastSeq: Int = -1
+    private var hasLoadedOnce: Boolean = false
+    private var consecutiveFailures: Int = 0
+    private var detailInFlight: Boolean = false
 
     private var capabilities: DshSessionCapabilities? = null
     private var currentPermissionPreset: String? = null
@@ -79,8 +94,23 @@ class DshSessionActivity : AppCompatActivity() {
         override fun run() {
             if (!polling) return
             loadSessionDetail(showSpinner = false)
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            scheduleNextPoll()
         }
+    }
+
+    /** Poll fast while a turn is running, has a live stream, or is waiting for input. */
+    private fun pollDelayMs(): Long {
+        return if (isRunning || lastStreamLength > 0 || hasPendingInteraction || isSendingPrompt) {
+            POLL_INTERVAL_ACTIVE_MS
+        } else {
+            POLL_INTERVAL_IDLE_MS
+        }
+    }
+
+    private fun scheduleNextPoll() {
+        if (!polling) return
+        mainHandler.removeCallbacks(pollRunnable)
+        mainHandler.postDelayed(pollRunnable, pollDelayMs())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +124,10 @@ class DshSessionActivity : AppCompatActivity() {
             finish()
             return
         }
+        settings = AppSettings(applicationContext)
+        backend = DshBackend.normalize(
+            intent.getStringExtra(EXTRA_BACKEND) ?: settings.dshBackend
+        )
 
         if (savedInstanceState != null) {
             draftStore = DshQuestionDraftStore.fromJsonString(
@@ -110,6 +144,9 @@ class DshSessionActivity : AppCompatActivity() {
         binding.textSessionCwd.text = intent.getStringExtra(EXTRA_SESSION_CWD).orEmpty()
 
         apiClient = DshApiClient(applicationContext)
+        if (backend != DshBackend.AUTO) {
+            apiClient.backendOverride = backend
+        }
 
         markdownStyler = DshMarkdownStyler(this)
         markdownPalette = MarkdownRenderer.Palette(
@@ -120,10 +157,26 @@ class DshSessionActivity : AppCompatActivity() {
             link = ContextCompat.getColor(this, R.color.brand_primary),
             rule = ContextCompat.getColor(this, R.color.brand_outline)
         )
-        adapter = DshTimelineAdapter(markdownStyler, markdownPalette)
+        adapter = DshTimelineAdapter(
+            markdownStyler,
+            markdownPalette,
+            DshBackendUi.assistantLabel(this, backend)
+        )
         binding.recyclerTimeline.layoutManager = LinearLayoutManager(this)
         binding.recyclerTimeline.adapter = adapter
         binding.fastScroll.attachTo(binding.recyclerTimeline)
+        binding.recyclerTimeline.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                updateScrollBottomButton()
+            }
+        })
+        binding.buttonScrollBottom.setOnClickListener {
+            val lastPosition = adapter.itemCount - 1
+            if (lastPosition >= 0) {
+                binding.recyclerTimeline.smoothScrollToPosition(lastPosition)
+            }
+            binding.buttonScrollBottom.visibility = View.GONE
+        }
 
         slashAdapter = DshSlashAdapter(onSelect = ::onSlashSuggestionPicked)
         binding.recyclerSlashSuggestions.layoutManager = LinearLayoutManager(this)
@@ -155,6 +208,12 @@ class DshSessionActivity : AppCompatActivity() {
                 updateSlashPopup(s?.toString().orEmpty())
             }
         })
+
+        if (savedInstanceState != null) {
+            restoreDraft(savedInstanceState.getString(STATE_PROMPT_DRAFT))
+        } else {
+            restoreDraft(settings.getSessionDraft(sessionId))
+        }
 
         binding.buttonDismissError.setOnClickListener {
             draftStore.clearError()
@@ -188,6 +247,7 @@ class DshSessionActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_QUESTION_DRAFTS, draftStore.toJsonString())
+        outState.putString(STATE_PROMPT_DRAFT, binding.editPrompt.text?.toString().orEmpty())
         if (!standaloneError.isNullOrBlank()) {
             outState.putString(STATE_STANDALONE_ERROR, standaloneError)
         }
@@ -198,14 +258,17 @@ class DshSessionActivity : AppCompatActivity() {
         polling = true
         loadCapabilities()
         loadSessionDetail(showSpinner = lastItemCount == 0)
-        mainHandler.removeCallbacks(pollRunnable)
-        mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+        resolveAutoBackendLabel()
+        scheduleNextPoll()
     }
 
     override fun onPause() {
         super.onPause()
         polling = false
         mainHandler.removeCallbacks(pollRunnable)
+        if (::settings.isInitialized) {
+            settings.setSessionDraft(sessionId, binding.editPrompt.text?.toString().orEmpty())
+        }
     }
 
     override fun onDestroy() {
@@ -237,32 +300,68 @@ class DshSessionActivity : AppCompatActivity() {
     }
 
     private fun loadSessionDetail(showSpinner: Boolean) {
+        // Network calls are slow (up to 15s) while active polling is 1s: never queue overlapping
+        // requests on the single-thread executor.
+        if (detailInFlight) {
+            scheduleNextPoll()
+            return
+        }
+        detailInFlight = true
         if (showSpinner) {
             binding.swipeRefresh.isRefreshing = true
         }
+        val incremental = hasLoadedOnce && lastSeq >= 0
+        val afterSeq = if (incremental) lastSeq else -1
         executor.execute {
             try {
-                val detail = apiClient.getSessionDetail(sessionId)
+                val detail = apiClient.getSessionDetail(sessionId, afterSeq)
                 mainHandler.post {
+                    detailInFlight = false
                     binding.swipeRefresh.isRefreshing = false
-                    renderDetail(detail)
+                    if (incremental && detail.cursor >= 0 && detail.cursor < lastSeq) {
+                        // History was rewritten (compaction/reset): drop the cache and refetch.
+                        hasLoadedOnce = false
+                        lastSeq = -1
+                        accumulatedItems = emptyList()
+                        loadSessionDetail(showSpinner = false)
+                        return@post
+                    }
+                    consecutiveFailures = 0
+                    binding.textConnectionBanner.visibility = View.GONE
+                    val mergedItems = if (incremental) {
+                        DshTimelineMerge.merge(accumulatedItems, detail.items)
+                    } else {
+                        detail.items
+                    }
+                    accumulatedItems = mergedItems
+                    // The cursor, not the highest item seq, is what the next afterSeq must use:
+                    // an updated item keeps its original seq while its updatedSeq advances.
+                    lastSeq = if (detail.cursor >= 0) detail.cursor else DshTimelineMerge.maxSeq(mergedItems)
+                    hasLoadedOnce = true
+                    renderDetail(detail, mergedItems)
                 }
             } catch (e: Exception) {
                 mainHandler.post {
+                    detailInFlight = false
                     binding.swipeRefresh.isRefreshing = false
-                    if (lastItemCount == 0) {
+                    consecutiveFailures++
+                    if (consecutiveFailures >= 2 || lastItemCount > 0) {
+                        binding.textConnectionBanner.visibility = View.VISIBLE
+                    }
+                    if (!hasLoadedOnce && lastItemCount == 0 && consecutiveFailures == 1) {
                         Toast.makeText(
                             this,
                             getString(R.string.dsh_error_load, e.message ?: getString(R.string.error_unknown)),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
+                    scheduleNextPoll()
                 }
             }
         }
     }
 
-    private fun renderDetail(detail: DshSessionDetail) {
+    private fun renderDetail(detail: DshSessionDetail, items: List<DshTimelineItem>) {
         binding.textSessionTitle.text = detail.title
         if (detail.cwd.isNotBlank()) {
             binding.textSessionCwd.text = detail.cwd
@@ -280,6 +379,7 @@ class DshSessionActivity : AppCompatActivity() {
 
         isRunning = detail.running
         val pendingCount = detail.pendingApprovals.size + detail.pendingQuestions.size
+        hasPendingInteraction = pendingCount > 0
         binding.textStatusBadge.text = when {
             pendingCount > 0 -> getString(R.string.dsh_session_status_waiting, pendingCount)
             detail.running -> getString(R.string.dsh_session_status_running)
@@ -287,10 +387,9 @@ class DshSessionActivity : AppCompatActivity() {
         }
 
         binding.buttonStop.visibility = if (detail.running) View.VISIBLE else View.GONE
+        binding.buttonStop.isEnabled = true
         binding.buttonSteer.visibility = if (detail.running) View.VISIBLE else View.GONE
-        binding.buttonSend.text = getString(
-            if (detail.running) R.string.dsh_action_queue else R.string.dsh_action_send
-        )
+        updateComposerButtons()
 
         if (detail.queue.isNotEmpty()) {
             binding.textQueueBanner.visibility = View.VISIBLE
@@ -318,7 +417,7 @@ class DshSessionActivity : AppCompatActivity() {
         val newStreamLen = (detail.activeStream?.text?.length ?: 0) +
             (detail.activeStream?.thinking?.length ?: 0)
 
-        adapter.submit(detail.items, detail.activeStream)
+        adapter.submit(items, detail.activeStream)
         lastItemCount = adapter.itemCount
         lastStreamLength = newStreamLen
         binding.textEmpty.visibility = if (lastItemCount == 0) View.VISIBLE else View.GONE
@@ -326,6 +425,53 @@ class DshSessionActivity : AppCompatActivity() {
         val grew = lastItemCount > prevCount || (newStreamLen > prevStreamLen && wasAtBottom)
         if (grew && lastItemCount > 0 && (prevCount == 0 || wasAtBottom)) {
             binding.recyclerTimeline.scrollToPosition(lastItemCount - 1)
+        }
+        binding.recyclerTimeline.post { updateScrollBottomButton() }
+        scheduleNextPoll()
+    }
+
+    private fun updateComposerButtons() {
+        val busy = isSendingPrompt || isExecutingCommand
+        binding.buttonSend.isEnabled = !busy
+        binding.buttonSteer.isEnabled = !busy
+        binding.buttonSend.text = getString(
+            when {
+                isSendingPrompt -> R.string.dsh_action_sending
+                isRunning -> R.string.dsh_action_queue
+                else -> R.string.dsh_action_send
+            }
+        )
+    }
+
+    private fun updateScrollBottomButton() {
+        val hasItems = adapter.itemCount > 0
+        val canScrollDown = binding.recyclerTimeline.canScrollVertically(1)
+        binding.buttonScrollBottom.visibility = if (hasItems && canScrollDown) View.VISIBLE else View.GONE
+    }
+
+    private fun restoreDraft(draft: String?) {
+        val text = draft.orEmpty()
+        if (text.isBlank()) return
+        suppressSlashPopupOnce = true
+        binding.editPrompt.setText(text)
+        binding.editPrompt.setSelection(text.length)
+    }
+
+    /** When the user picked `auto`, pin and mirror the backend the gateway resolved for this session. */
+    private fun resolveAutoBackendLabel() {
+        if (backend != DshBackend.AUTO) return
+        executor.execute {
+            val resolved = apiClient.getGatewayHealth()?.autoResolvedBackend()
+            if (resolved != null) {
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    if (backend == DshBackend.AUTO) {
+                        backend = DshBackend.normalize(resolved)
+                        apiClient.backendOverride = backend
+                        adapter.updateAssistantLabel(DshBackendUi.assistantLabel(this, backend))
+                    }
+                }
+            }
         }
     }
 
@@ -532,14 +678,14 @@ class DshSessionActivity : AppCompatActivity() {
     }
 
     private fun executeSlashCommand(line: String) {
-        binding.buttonSend.isEnabled = false
-        binding.buttonSteer.isEnabled = false
+        isExecutingCommand = true
+        updateComposerButtons()
         executor.execute {
             try {
                 val res = apiClient.executeCommand(sessionId, line)
                 mainHandler.post {
-                    binding.buttonSend.isEnabled = true
-                    binding.buttonSteer.isEnabled = true
+                    isExecutingCommand = false
+                    updateComposerButtons()
                     if (res.isError && res.text.isNotBlank()) {
                         Toast.makeText(this, res.text, Toast.LENGTH_LONG).show()
                     }
@@ -548,8 +694,8 @@ class DshSessionActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    binding.buttonSend.isEnabled = true
-                    binding.buttonSteer.isEnabled = true
+                    isExecutingCommand = false
+                    updateComposerButtons()
                     Toast.makeText(
                         this,
                         getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
@@ -951,27 +1097,33 @@ class DshSessionActivity : AppCompatActivity() {
     private fun submitPrompt(mode: String) {
         val text = binding.editPrompt.text?.toString()?.trim().orEmpty()
         if (text.isBlank()) return
+        if (isSendingPrompt || isExecutingCommand) return
         binding.cardSlashPopup.visibility = View.GONE
         suppressSlashPopupOnce = true
         binding.editPrompt.setText("")
-        binding.buttonSend.isEnabled = false
-        binding.buttonSteer.isEnabled = false
+        settings.setSessionDraft(sessionId, "")
+        isSendingPrompt = true
+        updateComposerButtons()
+        scheduleNextPoll()
 
         executor.execute {
             try {
                 apiClient.sendPrompt(sessionId, text, mode)
                 mainHandler.post {
-                    binding.buttonSend.isEnabled = true
-                    binding.buttonSteer.isEnabled = true
+                    isSendingPrompt = false
+                    updateComposerButtons()
                     loadCapabilities()
                     loadSessionDetail(showSpinner = false)
+                    scheduleNextPoll()
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    binding.buttonSend.isEnabled = true
-                    binding.buttonSteer.isEnabled = true
+                    isSendingPrompt = false
+                    updateComposerButtons()
                     suppressSlashPopupOnce = true
                     binding.editPrompt.setText(text)
+                    binding.editPrompt.setSelection(text.length)
+                    settings.setSessionDraft(sessionId, text)
                     Toast.makeText(
                         this,
                         getString(R.string.dsh_error_action, e.message ?: getString(R.string.error_unknown)),
@@ -1088,8 +1240,16 @@ class DshSessionActivity : AppCompatActivity() {
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_SESSION_TITLE = "session_title"
         const val EXTRA_SESSION_CWD = "session_cwd"
-        private const val POLL_INTERVAL_MS = 2_000L
+        const val EXTRA_BACKEND = "backend"
+
+        /** Fast poll while a turn is active so streaming output stays smooth. */
+        private const val POLL_INTERVAL_ACTIVE_MS = 1_000L
+
+        /** Slow poll while the session is idle to save battery and gateway load. */
+        private const val POLL_INTERVAL_IDLE_MS = 5_000L
+
         private const val STATE_QUESTION_DRAFTS = "state_question_drafts"
         private const val STATE_STANDALONE_ERROR = "state_standalone_error"
+        private const val STATE_PROMPT_DRAFT = "state_prompt_draft"
     }
 }

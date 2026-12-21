@@ -1,0 +1,28 @@
+{
+  "name": "@aidevmob/agent-gateway",
+  "version": "0.2.0",
+  "description": "Single-process mobile API gateway that serves the canonical AiDevMob agent API from DSH, WorkBuddy, or Doubao on one port.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "aidevmob-agent-gateway": "src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/gateway.test.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

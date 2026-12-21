@@ -9,6 +9,7 @@ chcp 65001 >nul 2>nul
 
 set "NO_PAUSE=0"
 set "DRY_RUN=0"
+set "SKIP_GATEWAY=0"
 
 rem Capture the script directory before argument parsing: SHIFT also moves %0.
 set "SCRIPT_NAME=%~nx0"
@@ -20,6 +21,7 @@ set "PLUGIN_ENTRY=%PLUGIN_DIR%\src\index.js"
 if "%~1"=="" goto :args_done
 if /i "%~1"=="--no-pause" goto :arg_no_pause
 if /i "%~1"=="--dry-run" goto :arg_dry_run
+if /i "%~1"=="--skip-gateway" goto :arg_skip_gateway
 if /i "%~1"=="--help" goto :usage
 if /i "%~1"=="-h" goto :usage
 echo [ERROR] Unknown option: "%~1"
@@ -35,6 +37,11 @@ goto :parse_args
 
 :arg_dry_run
 set "DRY_RUN=1"
+shift
+goto :parse_args
+
+:arg_skip_gateway
+set "SKIP_GATEWAY=1"
 shift
 goto :parse_args
 
@@ -201,9 +208,22 @@ echo.
 echo Done. The plugin was installed into DSH home.
 echo If DeepSeek Harness is already running, wait for the home patch to reload
 echo or restart DeepSeek Harness.
-echo Health check: http://127.0.0.1:12543/api/v1/dsh/healthz
+echo Plugin health check: http://127.0.0.1:12543/api/v1/dsh/healthz
 set "EXIT_CODE=0"
+if /i "%SKIP_GATEWAY%"=="0" if exist "%PLUGIN_DIR%\..\install.bat" call :install_gateway
 goto :finish
+
+:install_gateway
+echo.
+echo Installing unified agent gateway on port 12545 (one-click)...
+call "%PLUGIN_DIR%\..\install.bat" --gateway-only --no-pause
+if errorlevel 1 (
+  echo [WARN] Unified agent gateway setup did not complete.
+  echo        Run "%PLUGIN_DIR%\..\install.bat" --gateway-only manually to retry.
+  exit /b 1
+)
+echo Gateway health check: http://127.0.0.1:12545/healthz
+exit /b 0
 
 :success_dry
 echo.
@@ -230,15 +250,18 @@ goto :finish
 :usage
 echo AiDevMob DeepSeek Harness plugin installer for Windows
 echo.
-echo Usage: %SCRIPT_NAME% [--dry-run] [--no-pause]
+echo Usage: %SCRIPT_NAME% [--dry-run] [--no-pause] [--skip-gateway]
 echo.
-echo   --dry-run   Detect DSH and show what would change without writing anything.
-echo   --no-pause  Do not wait for a key press when finished.
-echo   -h, --help  Show this help.
+echo   --dry-run      Detect DSH and show what would change without writing anything.
+echo   --no-pause     Do not wait for a key press when finished.
+echo   --skip-gateway Only register the DSH plugin; do not install the unified agent gateway.
+echo   -h, --help     Show this help.
 echo.
 echo The installer detects DSH_INSTALL_DIR, the DeepSeek Harness Desktop app,
 echo dsh on PATH, and the default source checkout. It registers this plugin
 echo in DSH_HOME\cordis.patch.yml and links existing profile HMR roots.
+echo It then runs the repository root install.bat --gateway-only to configure
+echo and start the unified agent gateway (single port 12545).
 echo.
 echo Environment:
 echo   DSH_HOME        DSH data directory, default %%USERPROFILE%%\.dsh

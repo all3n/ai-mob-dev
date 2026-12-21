@@ -1,0 +1,28 @@
+{
+  "name": "@aidevmob/workbuddy-bridge",
+  "version": "0.1.0",
+  "description": "AiDevMob mobile bridge for WorkBuddy Code CLI: maps REST + ACP sessions to the AiDevMob agent API used by the Android client.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "aidevmob-workbuddy-bridge": "src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/bridge.test.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

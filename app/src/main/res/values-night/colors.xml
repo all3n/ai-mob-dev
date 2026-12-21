@@ -24,4 +24,26 @@
     <color name="terminal_bg">#0F1512</color>
     <color name="terminal_key_bg">#1B241F</color>
     <color name="terminal_key_bg_active">#2F6F5E</color>
+
+    <!-- Agent timeline (chat bubbles, tool cards, status pills) -->
+    <color name="agent_card_stroke">#33423A</color>
+    <color name="agent_tool_bg">#1F2A25</color>
+    <color name="agent_block_bg">#18231E</color>
+    <color name="agent_code_bg">#121A16</color>
+    <color name="agent_error_bg">#331715</color>
+    <color name="agent_icon_bg_agent">#123D31</color>
+    <color name="agent_icon_bg_tool">#223A30</color>
+    <color name="agent_icon_bg_user">#0F5342</color>
+    <color name="agent_icon_bg_error">#4A1714</color>
+    <color name="agent_status_ok_bg">#123D31</color>
+    <color name="agent_status_ok_fg">#9BE3C6</color>
+    <color name="agent_status_run_bg">#163B34</color>
+    <color name="agent_status_run_fg">#94D4BB</color>
+    <color name="agent_status_pending_bg">#443513</color>
+    <color name="agent_status_pending_fg">#FFD98A</color>
+    <color name="agent_status_error_bg">#5A1714</color>
+    <color name="agent_status_error_fg">#FFB4AB</color>
+    <color name="agent_status_neutral_bg">#2E3A33</color>
+    <color name="agent_status_neutral_fg">#C0C9C2</color>
+
 </resources>

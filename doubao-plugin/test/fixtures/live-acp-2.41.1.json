@@ -1,0 +1,1063 @@
+{
+  "captured": {
+    "cli": "@bytedance/doubao-cli@2.41.1",
+    "platform": "win32",
+    "date": "2026-12-21",
+    "note": "Sanitized from scripts/acp-probe.mjs and scripts/acp-probe-extra.mjs against a logged-in account. Paths and session ids rewritten; availableCommands and model lists trimmed.",
+    "elicitationObserved": false
+  },
+  "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "doubao",
+      "version": "2.41.1"
+    },
+    "agentCapabilities": {
+      "loadSession": true,
+      "sessionCapabilities": {
+        "list": {}
+      },
+      "promptCapabilities": {},
+      "mcpCapabilities": {},
+      "_meta": {
+        "_ext/session/executing_session": {
+          "v": 1
+        }
+      }
+    },
+    "authMethods": [],
+    "_meta": {
+      "workspace": "C:\\work\\demo"
+    }
+  },
+  "sessionNew": {
+    "sessionId": "live-session-1",
+    "modes": {
+      "currentModeId": "default",
+      "availableModes": [
+        {
+          "id": "default",
+          "name": "Always ask"
+        },
+        {
+          "id": "auto",
+          "name": "Ask when risky",
+          "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution."
+        },
+        {
+          "id": "bypass_permissions",
+          "name": "Allow all"
+        },
+        {
+          "id": "plan",
+          "name": "Plan"
+        }
+      ]
+    },
+    "configOptions": [
+      {
+        "type": "select",
+        "id": "_permissions",
+        "name": "Permissions",
+        "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution.",
+        "currentValue": "ask_always",
+        "options": [
+          {
+            "value": "ask_always",
+            "name": "Always ask"
+          },
+          {
+            "value": "ask_risky",
+            "name": "Ask when risky"
+          },
+          {
+            "value": "always_allow",
+            "name": "Allow all"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "currentValue": "9",
+        "options": [
+          {
+            "value": "9",
+            "name": "Auto"
+          },
+          {
+            "value": "seed-2-2-preview",
+            "name": "豆包 2.2 Turbo"
+          },
+          {
+            "value": "person-deepseek-v4-1-flash-261017",
+            "name": "DeepSeek V4.1 Flash"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "id": "effort",
+        "name": "Reasoning effort",
+        "category": "thought_level",
+        "currentValue": "medium",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          }
+        ]
+      }
+    ],
+    "models": {
+      "currentModelId": "9",
+      "availableModels": [
+        {
+          "modelId": "9",
+          "name": "Auto"
+        },
+        {
+          "modelId": "seed-2-2-preview",
+          "name": "豆包 2.2 Turbo"
+        },
+        {
+          "modelId": "person-deepseek-v4-1-flash-261017",
+          "name": "DeepSeek V4.1 Flash"
+        }
+      ]
+    },
+    "_meta": {
+      "cwd": "C:\\work\\demo"
+    }
+  },
+  "sessionListBefore": {
+    "sessions": []
+  },
+  "sessionListAfter": {
+    "sessions": [
+      {
+        "sessionId": "live-session-1",
+        "cwd": "C:\\work\\demo",
+        "title": "创建并读取probe.txt文件",
+        "updatedAt": "2026-12-21T07:09:24.000Z"
+      }
+    ]
+  },
+  "commandsUpdate": {
+    "sessionUpdate": "available_commands_update",
+    "availableCommands": [
+      {
+        "name": "init",
+        "description": "Inspect the project and create or update AGENTS.md.",
+        "input": {
+          "hint": ""
+        }
+      },
+      {
+        "name": "review",
+        "description": "Review a merge request and provide structured feedback.",
+        "input": {
+          "hint": "merge_request_url_or_number"
+        }
+      },
+      {
+        "name": "compact",
+        "description": "Compact the current conversation."
+      },
+      {
+        "name": "reverse-engineer-anything",
+        "description": "Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture, and of Linux desktop apps with a task from a request. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis.",
+        "input": {
+          "hint": ""
+        }
+      }
+    ]
+  },
+  "liveUpdates": [
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "messageId": "64802146745384450:194f1af6-6c80-4684-ae61-93c93cd2ea92",
+      "content": {
+        "type": "text",
+        "text": "Write file"
+      }
+    },
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "messageId": "64802146745384450:194f1af6-6c80-4684-ae61-93c93cd2ea92",
+      "content": {
+        "type": "text",
+        "text": "\n--- /dev/null\n+++ b/file\n@@ -0,0 +1,1 @@\n+hello\n\\ No newline at end of file\n"
+      }
+    },
+    {
+      "toolCallId": "11d03dbf-aa32-496f-817a-8c77e1d53c83",
+      "title": "Write",
+      "kind": "edit",
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ],
+      "rawInput": {
+        "content": "hello",
+        "file_path": "C:\\work\\demo\\probe.txt"
+      },
+      "status": "pending",
+      "sessionUpdate": "tool_call"
+    },
+    {
+      "toolCallId": "11d03dbf-aa32-496f-817a-8c77e1d53c83",
+      "title": "Write",
+      "kind": "edit",
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ],
+      "rawInput": {
+        "content": "hello",
+        "file_path": "C:\\work\\demo\\probe.txt"
+      },
+      "status": "in_progress",
+      "sessionUpdate": "tool_call_update"
+    },
+    {
+      "toolCallId": "11d03dbf-aa32-496f-817a-8c77e1d53c83",
+      "title": "Write",
+      "kind": "edit",
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ],
+      "rawInput": {
+        "content": "hello",
+        "file_path": "C:\\work\\demo\\probe.txt"
+      },
+      "status": "completed",
+      "rawOutput": "",
+      "sessionUpdate": "tool_call_update"
+    },
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "messageId": "64802146745384450:194f1af6-6c80-4684-ae61-93c93cd2ea92/1",
+      "content": {
+        "type": "text",
+        "text": "Write file C:\\work\\demo\\probe.txt\nC:\\work\\demo\\probe.txt\n--- /dev/null\n+++ C:\\work\\demo\\probe.txt\n@@ -0,0 +1 @@\n+hello\n\\ No newline at end of file"
+      }
+    },
+    {
+      "toolCallId": "64802146745384450:eb0edcc5-753e-4b49-9541-14b37d4587d1",
+      "title": "读取文件内容",
+      "kind": "read",
+      "locations": [],
+      "status": "in_progress",
+      "sessionUpdate": "tool_call"
+    },
+    {
+      "toolCallId": "64802146745384450:eb0edcc5-753e-4b49-9541-14b37d4587d1",
+      "title": "读取文件内容",
+      "kind": "read",
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ],
+      "status": "completed",
+      "content": [
+        {
+          "type": "content",
+          "content": {
+            "type": "text",
+            "text": "hello"
+          }
+        }
+      ],
+      "rawOutput": "hello",
+      "sessionUpdate": "tool_call_update"
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "64802146745384450:78e3104c-c2f0-46a4-96ce-845e5ab809dd",
+      "content": {
+        "type": "text",
+        "text": "我在"
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "64802146745384450:78e3104c-c2f0-46a4-96ce-845e5ab809dd",
+      "content": {
+        "type": "text",
+        "text": "当前项目目录下创建了 probe.txt，内容为 hello，读回校验确认内容一致。"
+      }
+    }
+  ],
+  "permissionRequest": {
+    "sessionId": "live-session-1",
+    "toolCall": {
+      "toolCallId": "11d03dbf-aa32-496f-817a-8c77e1d53c83",
+      "title": "Write",
+      "kind": "edit",
+      "rawInput": {
+        "content": "hello",
+        "file_path": "C:\\work\\demo\\probe.txt"
+      },
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ]
+    },
+    "options": [
+      {
+        "optionId": "allow_once",
+        "name": "Allow once",
+        "kind": "allow_once"
+      },
+      {
+        "optionId": "reject_once",
+        "name": "Reject",
+        "kind": "reject_once"
+      }
+    ]
+  },
+  "replayUpdates": [
+    {
+      "sessionUpdate": "user_message_chunk",
+      "messageId": "72e1afbc-c688-4613-b806-27cd00152110",
+      "content": {
+        "type": "text",
+        "text": "请在当前目录创建文件 probe.txt，内容为 hello，然后读取它确认内容，最后用一句话总结你做了什么。"
+      }
+    },
+    {
+      "toolCallId": "11d03dbf-aa32-496f-817a-8c77e1d53c83",
+      "title": "Write",
+      "kind": "edit",
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ],
+      "rawInput": {
+        "content": "hello",
+        "file_path": "C:\\work\\demo\\probe.txt"
+      },
+      "status": "completed",
+      "rawOutput": "",
+      "sessionUpdate": "tool_call"
+    },
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "messageId": "64802146745384450:194f1af6-6c80-4684-ae61-93c93cd2ea92",
+      "content": {
+        "type": "text",
+        "text": "Write file C:\\work\\demo\\probe.txt\nC:\\work\\demo\\probe.txt\n--- /dev/null\n+++ C:\\work\\demo\\probe.txt\n@@ -0,0 +1 @@\n+hello\n\\ No newline at end of file"
+      }
+    },
+    {
+      "toolCallId": "64802146745384450:eb0edcc5-753e-4b49-9541-14b37d4587d1",
+      "title": "读取文件内容",
+      "kind": "read",
+      "locations": [
+        {
+          "path": "C:\\work\\demo\\probe.txt"
+        }
+      ],
+      "status": "completed",
+      "content": [
+        {
+          "type": "content",
+          "content": {
+            "type": "text",
+            "text": "hello"
+          }
+        }
+      ],
+      "rawOutput": "hello",
+      "sessionUpdate": "tool_call"
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "64802146745384450:78e3104c-c2f0-46a4-96ce-845e5ab809dd",
+      "content": {
+        "type": "text",
+        "text": "我在当前项目目录下创建了 probe.txt，内容为 hello，读回校验确认内容一致。"
+      }
+    }
+  ],
+  "sessionLoadResult": {
+    "modes": {
+      "currentModeId": "default",
+      "availableModes": [
+        {
+          "id": "default",
+          "name": "Always ask"
+        },
+        {
+          "id": "auto",
+          "name": "Ask when risky",
+          "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution."
+        },
+        {
+          "id": "bypass_permissions",
+          "name": "Allow all"
+        },
+        {
+          "id": "plan",
+          "name": "Plan"
+        }
+      ]
+    },
+    "configOptions": [
+      {
+        "type": "select",
+        "id": "_permissions",
+        "name": "Permissions",
+        "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution.",
+        "currentValue": "ask_always",
+        "options": [
+          {
+            "value": "ask_always",
+            "name": "Always ask"
+          },
+          {
+            "value": "ask_risky",
+            "name": "Ask when risky"
+          },
+          {
+            "value": "always_allow",
+            "name": "Allow all"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "currentValue": "9",
+        "options": [
+          {
+            "value": "9",
+            "name": "Auto"
+          },
+          {
+            "value": "seed-2-2-preview",
+            "name": "豆包 2.2 Turbo"
+          },
+          {
+            "value": "person-deepseek-v4-1-flash-261017",
+            "name": "DeepSeek V4.1 Flash"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "id": "effort",
+        "name": "Reasoning effort",
+        "category": "thought_level",
+        "currentValue": "medium",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          }
+        ]
+      }
+    ],
+    "models": {
+      "currentModelId": "9",
+      "availableModels": [
+        {
+          "modelId": "9",
+          "name": "Auto"
+        },
+        {
+          "modelId": "seed-2-2-preview",
+          "name": "豆包 2.2 Turbo"
+        }
+      ]
+    },
+    "_meta": {
+      "cwd": "C:\\work\\demo"
+    }
+  },
+  "modeSamples": [
+    {
+      "sessionUpdate": "current_mode_update",
+      "currentModeId": "auto"
+    },
+    {
+      "sessionUpdate": "config_option_update",
+      "configOptions": [
+        {
+          "type": "select",
+          "id": "_permissions",
+          "name": "Permissions",
+          "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution.",
+          "currentValue": "ask_risky",
+          "options": [
+            {
+              "value": "ask_always",
+              "name": "Always ask"
+            },
+            {
+              "value": "ask_risky",
+              "name": "Ask when risky"
+            },
+            {
+              "value": "always_allow",
+              "name": "Allow all"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "currentValue": "9",
+          "options": [
+            {
+              "value": "9",
+              "name": "Auto"
+            },
+            {
+              "value": "seed-2-2-preview",
+              "name": "豆包 2.2 Turbo"
+            },
+            {
+              "value": "person-deepseek-v4-1-flash-261017",
+              "name": "DeepSeek V4.1 Flash"
+            },
+            {
+              "value": "seed-lite-7b",
+              "name": "豆包 2.1 Lite"
+            },
+            {
+              "value": "person-kimi-k3-1-pro-highspeed-261111",
+              "name": "Kimi K3.1 Pro 高速"
+            },
+            {
+              "value": "person-kimi-k3-1-pro-261111",
+              "name": "Kimi K3.1 Pro"
+            },
+            {
+              "value": "person-qwen4-max",
+              "name": "Qwen 4 Max"
+            },
+            {
+              "value": "person-glm-5-4",
+              "name": "GLM 5.4"
+            },
+            {
+              "value": "person-deepseek-v4-pro-ga-260813",
+              "name": "DeepSeek V4 Pro"
+            },
+            {
+              "value": "person-kimi-k3-261111",
+              "name": "Kimi K3"
+            },
+            {
+              "value": "person-glm-5-3-261111",
+              "name": "GLM 5.3"
+            },
+            {
+              "value": "person-glm-5-3-flash-261111",
+              "name": "GLM 5.3 Flash"
+            },
+            {
+              "value": "person-qwen3-8-max",
+              "name": "Qwen 3.8 Max"
+            },
+            {
+              "value": "person-qwen3-8-flash",
+              "name": "Qwen 3.8 Flash"
+            },
+            {
+              "value": "person-minimax-m4",
+              "name": "MiniMax M4"
+            },
+            {
+              "value": "person-minimax-m4-highspeed",
+              "name": "MiniMax M4 高速"
+            },
+            {
+              "value": "person-mimo-v2-6-pro",
+              "name": "MiMo V2.6 Pro"
+            },
+            {
+              "value": "person-mimo-v2-6-flash",
+              "name": "MiMo V2.6 Flash"
+            },
+            {
+              "value": "person-step-5",
+              "name": "Step 5"
+            },
+            {
+              "value": "4",
+              "name": "Doubao 2.1 Turbo"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "id": "effort",
+          "name": "Reasoning effort",
+          "category": "thought_level",
+          "currentValue": "medium",
+          "options": [
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sessionUpdate": "current_mode_update",
+      "currentModeId": "plan"
+    },
+    {
+      "sessionUpdate": "config_option_update",
+      "configOptions": [
+        {
+          "type": "select",
+          "id": "_permissions",
+          "name": "Permissions",
+          "description": "Plan uses Always ask. Leave Plan mode before changing permissions.",
+          "currentValue": "ask_always",
+          "options": [
+            {
+              "value": "ask_always",
+              "name": "Always ask"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "currentValue": "9",
+          "options": [
+            {
+              "value": "9",
+              "name": "Auto"
+            },
+            {
+              "value": "seed-2-2-preview",
+              "name": "豆包 2.2 Turbo"
+            },
+            {
+              "value": "person-deepseek-v4-1-flash-261017",
+              "name": "DeepSeek V4.1 Flash"
+            },
+            {
+              "value": "seed-lite-7b",
+              "name": "豆包 2.1 Lite"
+            },
+            {
+              "value": "person-kimi-k3-1-pro-highspeed-261111",
+              "name": "Kimi K3.1 Pro 高速"
+            },
+            {
+              "value": "person-kimi-k3-1-pro-261111",
+              "name": "Kimi K3.1 Pro"
+            },
+            {
+              "value": "person-qwen4-max",
+              "name": "Qwen 4 Max"
+            },
+            {
+              "value": "person-glm-5-4",
+              "name": "GLM 5.4"
+            },
+            {
+              "value": "person-deepseek-v4-pro-ga-260813",
+              "name": "DeepSeek V4 Pro"
+            },
+            {
+              "value": "person-kimi-k3-261111",
+              "name": "Kimi K3"
+            },
+            {
+              "value": "person-glm-5-3-261111",
+              "name": "GLM 5.3"
+            },
+            {
+              "value": "person-glm-5-3-flash-261111",
+              "name": "GLM 5.3 Flash"
+            },
+            {
+              "value": "person-qwen3-8-max",
+              "name": "Qwen 3.8 Max"
+            },
+            {
+              "value": "person-qwen3-8-flash",
+              "name": "Qwen 3.8 Flash"
+            },
+            {
+              "value": "person-minimax-m4",
+              "name": "MiniMax M4"
+            },
+            {
+              "value": "person-minimax-m4-highspeed",
+              "name": "MiniMax M4 高速"
+            },
+            {
+              "value": "person-mimo-v2-6-pro",
+              "name": "MiMo V2.6 Pro"
+            },
+            {
+              "value": "person-mimo-v2-6-flash",
+              "name": "MiMo V2.6 Flash"
+            },
+            {
+              "value": "person-step-5",
+              "name": "Step 5"
+            },
+            {
+              "value": "4",
+              "name": "Doubao 2.1 Turbo"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "id": "effort",
+          "name": "Reasoning effort",
+          "category": "thought_level",
+          "currentValue": "medium",
+          "options": [
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sessionUpdate": "current_mode_update",
+      "currentModeId": "default"
+    },
+    {
+      "sessionUpdate": "config_option_update",
+      "configOptions": [
+        {
+          "type": "select",
+          "id": "_permissions",
+          "name": "Permissions",
+          "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution.",
+          "currentValue": "ask_always",
+          "options": [
+            {
+              "value": "ask_always",
+              "name": "Always ask"
+            },
+            {
+              "value": "ask_risky",
+              "name": "Ask when risky"
+            },
+            {
+              "value": "always_allow",
+              "name": "Allow all"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "currentValue": "9",
+          "options": [
+            {
+              "value": "9",
+              "name": "Auto"
+            },
+            {
+              "value": "seed-2-2-preview",
+              "name": "豆包 2.2 Turbo"
+            },
+            {
+              "value": "person-deepseek-v4-1-flash-261017",
+              "name": "DeepSeek V4.1 Flash"
+            },
+            {
+              "value": "seed-lite-7b",
+              "name": "豆包 2.1 Lite"
+            },
+            {
+              "value": "person-kimi-k3-1-pro-highspeed-261111",
+              "name": "Kimi K3.1 Pro 高速"
+            },
+            {
+              "value": "person-kimi-k3-1-pro-261111",
+              "name": "Kimi K3.1 Pro"
+            },
+            {
+              "value": "person-qwen4-max",
+              "name": "Qwen 4 Max"
+            },
+            {
+              "value": "person-glm-5-4",
+              "name": "GLM 5.4"
+            },
+            {
+              "value": "person-deepseek-v4-pro-ga-260813",
+              "name": "DeepSeek V4 Pro"
+            },
+            {
+              "value": "person-kimi-k3-261111",
+              "name": "Kimi K3"
+            },
+            {
+              "value": "person-glm-5-3-261111",
+              "name": "GLM 5.3"
+            },
+            {
+              "value": "person-glm-5-3-flash-261111",
+              "name": "GLM 5.3 Flash"
+            },
+            {
+              "value": "person-qwen3-8-max",
+              "name": "Qwen 3.8 Max"
+            },
+            {
+              "value": "person-qwen3-8-flash",
+              "name": "Qwen 3.8 Flash"
+            },
+            {
+              "value": "person-minimax-m4",
+              "name": "MiniMax M4"
+            },
+            {
+              "value": "person-minimax-m4-highspeed",
+              "name": "MiniMax M4 高速"
+            },
+            {
+              "value": "person-mimo-v2-6-pro",
+              "name": "MiMo V2.6 Pro"
+            },
+            {
+              "value": "person-mimo-v2-6-flash",
+              "name": "MiMo V2.6 Flash"
+            },
+            {
+              "value": "person-step-5",
+              "name": "Step 5"
+            },
+            {
+              "value": "4",
+              "name": "Doubao 2.1 Turbo"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "id": "effort",
+          "name": "Reasoning effort",
+          "category": "thought_level",
+          "currentValue": "medium",
+          "options": [
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "setModeResult": {},
+  "setConfigOptionResult": {
+    "configOptions": [
+      {
+        "type": "select",
+        "id": "_permissions",
+        "name": "Permissions",
+        "description": "Bash commands and supported file edits ask when runtime permission checks require confirmation. Other tools ask before execution.",
+        "currentValue": "ask_risky",
+        "options": [
+          {
+            "value": "ask_always",
+            "name": "Always ask"
+          },
+          {
+            "value": "ask_risky",
+            "name": "Ask when risky"
+          },
+          {
+            "value": "always_allow",
+            "name": "Allow all"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "currentValue": "9",
+        "options": [
+          {
+            "value": "9",
+            "name": "Auto"
+          },
+          {
+            "value": "seed-2-2-preview",
+            "name": "豆包 2.2 Turbo"
+          },
+          {
+            "value": "person-deepseek-v4-1-flash-261017",
+            "name": "DeepSeek V4.1 Flash"
+          },
+          {
+            "value": "seed-lite-7b",
+            "name": "豆包 2.1 Lite"
+          },
+          {
+            "value": "person-kimi-k3-1-pro-highspeed-261111",
+            "name": "Kimi K3.1 Pro 高速"
+          },
+          {
+            "value": "person-kimi-k3-1-pro-261111",
+            "name": "Kimi K3.1 Pro"
+          },
+          {
+            "value": "person-qwen4-max",
+            "name": "Qwen 4 Max"
+          },
+          {
+            "value": "person-glm-5-4",
+            "name": "GLM 5.4"
+          },
+          {
+            "value": "person-deepseek-v4-pro-ga-260813",
+            "name": "DeepSeek V4 Pro"
+          },
+          {
+            "value": "person-kimi-k3-261111",
+            "name": "Kimi K3"
+          },
+          {
+            "value": "person-glm-5-3-261111",
+            "name": "GLM 5.3"
+          },
+          {
+            "value": "person-glm-5-3-flash-261111",
+            "name": "GLM 5.3 Flash"
+          },
+          {
+            "value": "person-qwen3-8-max",
+            "name": "Qwen 3.8 Max"
+          },
+          {
+            "value": "person-qwen3-8-flash",
+            "name": "Qwen 3.8 Flash"
+          },
+          {
+            "value": "person-minimax-m4",
+            "name": "MiniMax M4"
+          },
+          {
+            "value": "person-minimax-m4-highspeed",
+            "name": "MiniMax M4 高速"
+          },
+          {
+            "value": "person-mimo-v2-6-pro",
+            "name": "MiMo V2.6 Pro"
+          },
+          {
+            "value": "person-mimo-v2-6-flash",
+            "name": "MiMo V2.6 Flash"
+          },
+          {
+            "value": "person-step-5",
+            "name": "Step 5"
+          },
+          {
+            "value": "4",
+            "name": "Doubao 2.1 Turbo"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "id": "effort",
+        "name": "Reasoning effort",
+        "category": "thought_level",
+        "currentValue": "medium",
+        "options": [
+          {
+            "value": "low",
+            "name": "Low"
+          },
+          {
+            "value": "medium",
+            "name": "Medium"
+          },
+          {
+            "value": "high",
+            "name": "High"
+          }
+        ]
+      }
+    ]
+  },
+  "setModelResult": {},
+  "promptResult": {
+    "stopReason": "end_turn"
+  },
+  "cancelResult": {
+    "stopReason": "cancelled"
+  }
+}
