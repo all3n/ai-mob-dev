@@ -1004,8 +1004,10 @@ export class DoubaoMobBridge {
   resolveCwd(cwd) {
     const value = String(cwd ?? '').trim()
     if (!value) return path.resolve(this.cwd)
-    const resolved = path.isAbsolute(value) ? value : path.resolve(this.cwd, value)
-    return resolved
+    // Keep already-absolute paths intact, including Windows drive/UNC paths when the bridge runs
+    // on a POSIX host (for example when replaying Windows-captured sessions in tests).
+    if (path.isAbsolute(value) || /^(?:[A-Za-z]:[\\/]|\\\\)/.test(value)) return value
+    return path.resolve(this.cwd, value)
   }
 
   async createSession({ cwd, prompt } = {}) {
