@@ -39,6 +39,56 @@ function jsonText(value) {
   }
 }
 
+const GENERIC_SESSION_TITLE = /^(?:new session|session|untitled|未命名会话|新会话)$/i
+const DATE_LIKE_TITLE = /^\d{4}[-_/.]\d{1,2}(?:[-_/.]\d{1,2})?(?:[ T_-]\d{1,2}(?:[:-]\d{2}){0,2})?$/
+const GENERATED_WORKSPACE_DIR = /^\d{4}[-_.]\d{2}[-_.]\d{2}[-_. T]\d{2}[-_.:]\d{2}(?:[-_.:]\d{2})?$/
+
+function isGenericTitle(value) {
+  const title = String(value ?? '').trim()
+  return !title || GENERIC_SESSION_TITLE.test(title) || DATE_LIKE_TITLE.test(title)
+}
+
+/** WorkBuddy creates `<...>/WorkBuddy/<timestamp>` scratch dirs for chats without a project. */
+function isEphemeralWorkspace(cwd) {
+  const raw = String(cwd ?? '').trim()
+  if (!raw) return true
+  const normalized = raw.replace(/\\/g, '/').replace(/\/+$/, '')
+  const leaf = normalized.split('/').pop() || ''
+  if (GENERATED_WORKSPACE_DIR.test(leaf)) return true
+  return /(?:^|\/)(?:tmp|temp)(?:\/|$)/i.test(normalized)
+}
+
+function workspaceGroupTitle(cwd) {
+  const raw = String(cwd ?? '').trim()
+  return raw ? (raw.split(/[\\/]/).filter(Boolean).pop() || raw) : 'Ungrouped'
+}
+
+function firstUserMessageText(state) {
+  const item = state?.items?.find((entry) => entry.kind === 'user_message' && String(entry.text ?? '').trim())
+  return item ? String(item.text) : ''
+}
+
+/** Uses the concrete conversation title for scratch chats instead of the timestamp folder name. */
+function concreteTitle(rawTitle, state) {
+  const title = String(rawTitle ?? '').trim()
+  if (!isGenericTitle(title)) return title
+  const firstLine = firstUserMessageText(state).split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? ''
+  if (firstLine && !isGenericTitle(firstLine)) return firstLine.slice(0, 80)
+  return '未命名会话'
+}
+
+/** Keeps a concrete live title over generic listed titles, else derives one from the thread. */
+function applySessionTitle(state, listedTitle) {
+  const listed = String(listedTitle ?? '').trim()
+  if (!isGenericTitle(listed)) {
+    state.title = listed
+    return state.title
+  }
+  if (!isGenericTitle(state.title)) return state.title
+  state.title = concreteTitle(listed || state.title, state)
+  return state.title
+}
+
 function timestampOf(update) {
   const raw = update?.timestamp ?? update?._meta?.timestamp ?? update?.['codebuddy.ai/timestamp']
   const parsed = typeof raw === 'number' ? raw : Date.parse(String(raw ?? ''))
@@ -89,6 +139,9 @@ function newState(sessionId, now = Date.now()) {
     currentModeId: '',
     activeStream: null,
     activeAssistantId: null,
+    replayLoadedAt: 0,
+    replaySourceUpdatedAt: 0,
+    replayInFlight: null,
   }
 }
 
@@ -103,11 +156,54 @@ export class WorkBuddyMobBridge {
     baseUrl = 'http://127.0.0.1:8321',
     token = '',
     fetchImpl = globalThis.fetch,
+    listCacheMs = 1500,
+    replayRefreshMs = 10000,
   } = {}) {
     this.client = new CodeBuddyClient({ baseUrl, token, fetchImpl })
     this.states = new Map()
     this.sseListeners = new Set()
     this.acp = new AcpConnection(this.client, (notification) => this.handleNotification(notification))
+    this.listCacheMs = listCacheMs
+    this.replayRefreshMs = replayRefreshMs
+    this.sessionsCache = { at: 0, value: null }
+    this.sessionsInFlight = null
+    this.jobsCache = { at: 0, value: null }
+    this.jobsInFlight = null
+  }
+
+  invalidateListCaches() {
+    this.sessionsCache = { at: 0, value: null }
+    this.jobsCache = { at: 0, value: null }
+  }
+
+  async fetchSessions() {
+    if (this.sessionsCache.value && Date.now() - this.sessionsCache.at < this.listCacheMs) {
+      return this.sessionsCache.value
+    }
+    if (this.sessionsInFlight) return this.sessionsInFlight
+    const request = this.client.listSessions('*').then((result) => {
+      this.sessionsCache = { at: Date.now(), value: result }
+      return result
+    }).finally(() => {
+      if (this.sessionsInFlight === request) this.sessionsInFlight = null
+    })
+    this.sessionsInFlight = request
+    return request
+  }
+
+  async fetchJobs() {
+    if (this.jobsCache.value && Date.now() - this.jobsCache.at < this.listCacheMs) {
+      return this.jobsCache.value
+    }
+    if (this.jobsInFlight) return this.jobsInFlight
+    const request = this.client.listJobs({ all: true }).then((result) => {
+      this.jobsCache = { at: Date.now(), value: result }
+      return result
+    }).finally(() => {
+      if (this.jobsInFlight === request) this.jobsInFlight = null
+    })
+    this.jobsInFlight = request
+    return request
   }
 
   stateFor(sessionId) {
@@ -365,54 +461,76 @@ export class WorkBuddyMobBridge {
     return ''
   }
 
-  async loadReplay(sessionId, cwdHint = '') {
-    const cwd = await this.resolveSessionCwd(sessionId, cwdHint)
-    const replay = await this.client.sessionReplay(sessionId, cwd)
-    const events = Array.isArray(replay?.events) ? replay.events : []
-    for (const event of events) {
-      this.ingestUpdate(sessionId, event, { fromReplay: true })
-    }
-    if (replay?.cwd) this.stateFor(sessionId).cwd = String(replay.cwd)
-    return replay
+  async loadReplay(sessionId, cwdHint = '', { maxAgeMs = 0, sourceUpdatedAt = 0 } = {}) {
+    const state = this.stateFor(sessionId)
+    const age = state.replayLoadedAt ? Date.now() - state.replayLoadedAt : Number.POSITIVE_INFINITY
+    const sameSource = Boolean(sourceUpdatedAt) && state.replaySourceUpdatedAt === Number(sourceUpdatedAt)
+    if (state.replayLoadedAt && sameSource) return null
+    if (state.replayLoadedAt && age < maxAgeMs) return null
+    // While a turn is active the ACP stream is authoritative; avoid re-downloading full history.
+    if (state.replayLoadedAt && state.running && age < 60000) return null
+    if (state.replayInFlight) return state.replayInFlight
+    state.replayInFlight = (async () => {
+      const cwd = await this.resolveSessionCwd(sessionId, cwdHint)
+      const replay = await this.client.sessionReplay(sessionId, cwd)
+      const events = Array.isArray(replay?.events) ? replay.events : []
+      for (const event of events) {
+        this.ingestUpdate(sessionId, event, { fromReplay: true })
+      }
+      if (replay?.cwd) state.cwd = String(replay.cwd)
+      state.replayLoadedAt = Date.now()
+      if (sourceUpdatedAt) state.replaySourceUpdatedAt = Number(sourceUpdatedAt)
+      return replay
+    })().finally(() => {
+      state.replayInFlight = null
+    })
+    return state.replayInFlight
   }
 
   async listProjects() {
     const [sessionsResult, jobsResult] = await Promise.all([
-      this.client.listSessions('*'),
-      this.client.listJobs({ all: true }).catch(() => ({ jobs: [] })),
+      this.fetchSessions(),
+      this.fetchJobs().catch(() => ({ jobs: [] })),
     ])
     const sessions = Array.isArray(sessionsResult?.sessions) ? sessionsResult.sessions : []
     const jobs = Array.isArray(jobsResult?.jobs) ? jobsResult.jobs : []
     const jobBySession = new Map(jobs.map((job) => [String(job.sessionId ?? ''), job]))
     // Replay is the only public endpoint that exposes pending interruptions without attaching an
     // ACP writer. Failures are isolated so one cold session cannot hide the whole project list.
-    await Promise.all(sessions.map((session) =>
-      this.loadReplay(String(session.id ?? ''), String(session.cwd ?? '')).catch(() => null)
-    ))
+    await Promise.all(sessions.map((session) => {
+      const sessionId = String(session.id ?? '')
+      if (!sessionId) return Promise.resolve(null)
+      return this.loadReplay(sessionId, String(session.cwd ?? ''), {
+        maxAgeMs: this.replayRefreshMs,
+        sourceUpdatedAt: Number(session.updatedAt ?? 0),
+      }).catch(() => null)
+    }))
     const grouped = new Map()
 
     for (const session of sessions) {
       const sessionId = String(session.id ?? '')
       if (!sessionId) continue
       const cwd = String(session.cwd ?? '')
-      const groupId = cwd || '__ungrouped__'
-      if (!grouped.has(groupId)) {
-        grouped.set(groupId, {
-          id: groupId,
-          title: groupId === '__ungrouped__' ? 'Ungrouped' : (cwd.split(/[\\/]/).filter(Boolean).pop() || cwd),
-          path: cwd,
-          sessions: [],
-        })
-      }
       const state = this.stateFor(sessionId)
       state.cwd = cwd
-      state.title = String(session.name ?? state.title)
+      applySessionTitle(state, session.name)
       state.createdAt = Number(session.createdAt ?? state.createdAt)
       state.updatedAt = Number(session.updatedAt ?? state.updatedAt)
       const job = jobBySession.get(sessionId)
       if (job) {
         state.running = job.state === 'working' || job.state === 'blocked'
         if (job.cwd) state.cwd = String(job.cwd)
+      }
+      const groupId = cwd || '__ungrouped__'
+      if (!grouped.has(groupId)) {
+        grouped.set(groupId, {
+          id: groupId,
+          title: isEphemeralWorkspace(cwd)
+            ? concreteTitle(state.title, state)
+            : workspaceGroupTitle(cwd),
+          path: cwd,
+          sessions: [],
+        })
       }
       const lastText = [...state.items].reverse().find((item) => item.text)?.text ?? ''
       grouped.get(groupId).sessions.push({
@@ -433,21 +551,23 @@ export class WorkBuddyMobBridge {
       const sessionId = String(job.sessionId ?? '')
       if (!sessionId || sessions.some((session) => String(session.id ?? '') === sessionId)) continue
       const cwd = String(job.cwd ?? '')
-      const groupId = cwd || '__ungrouped__'
-      if (!grouped.has(groupId)) {
-        grouped.set(groupId, {
-          id: groupId,
-          title: groupId === '__ungrouped__' ? 'Ungrouped' : (cwd.split(/[\\/]/).filter(Boolean).pop() || cwd),
-          path: cwd,
-          sessions: [],
-        })
-      }
       const state = this.stateFor(sessionId)
-      state.title = String(job.name ?? job.intent ?? state.title)
+      applySessionTitle(state, job.name ?? job.intent)
       state.cwd = cwd
       state.createdAt = Number(job.startedAt ?? state.createdAt)
       state.updatedAt = Number(job.updatedAt ?? state.updatedAt)
       state.running = job.state === 'working' || job.state === 'blocked'
+      const groupId = cwd || '__ungrouped__'
+      if (!grouped.has(groupId)) {
+        grouped.set(groupId, {
+          id: groupId,
+          title: isEphemeralWorkspace(cwd)
+            ? concreteTitle(state.title, state)
+            : workspaceGroupTitle(cwd),
+          path: cwd,
+          sessions: [],
+        })
+      }
       grouped.get(groupId).sessions.push({
         sessionId,
         workspaceId: groupId,
@@ -466,13 +586,30 @@ export class WorkBuddyMobBridge {
   }
 
   async getSessionDetail(sessionId, afterSeq = -1) {
-    await this.loadReplay(sessionId)
     const state = this.stateFor(sessionId)
-    const jobs = await this.client.listJobs({ all: true }).catch(() => ({ jobs: [] }))
+    if (!state.replayLoadedAt) {
+      await this.loadReplay(sessionId)
+    } else {
+      let sourceUpdatedAt = state.replaySourceUpdatedAt
+      try {
+        const sessions = await this.fetchSessions()
+        const match = (Array.isArray(sessions?.sessions) ? sessions.sessions : [])
+          .find((session) => String(session.id ?? '') === String(sessionId))
+        if (match?.updatedAt) sourceUpdatedAt = Number(match.updatedAt)
+      } catch {
+        // Fall back to the periodic replay refresh below.
+      }
+      await this.loadReplay(sessionId, state.cwd, {
+        maxAgeMs: this.replayRefreshMs,
+        sourceUpdatedAt,
+      }).catch(() => null)
+    }
+    const jobs = await this.fetchJobs().catch(() => ({ jobs: [] }))
     const job = (Array.isArray(jobs.jobs) ? jobs.jobs : []).find((item) => String(item.sessionId ?? '') === sessionId)
     if (job) {
       state.running = job.state === 'working' || job.state === 'blocked' || statusRunning(job.status)
     }
+    if (isGenericTitle(state.title)) applySessionTitle(state, state.title)
     const cursor = state.seq
     const items = afterSeq >= 0
       ? state.items.filter((item) => (item.updatedSeq ?? item.seq) > afterSeq)
@@ -504,6 +641,7 @@ export class WorkBuddyMobBridge {
     })
     const sessionId = String(result.sessionId ?? '')
     if (!sessionId) throw new Error('WorkBuddy did not return a sessionId')
+    this.invalidateListCaches()
     if (prompt) await this.sendPrompt(sessionId, { text: prompt, mode: 'queue' })
     return { sessionId }
   }
@@ -511,6 +649,7 @@ export class WorkBuddyMobBridge {
   async sendPrompt(sessionId, { text, mode = 'queue' } = {}) {
     const promptText = String(text ?? '')
     if (!promptText.trim()) throw new Error('prompt text is required')
+    this.invalidateListCaches()
     const state = this.stateFor(sessionId)
     state.queued.push({ id: `q-${Date.now()}`, mode, text: promptText })
     state.running = true
@@ -545,6 +684,7 @@ export class WorkBuddyMobBridge {
     if (job?.id) await this.client.stopJob(job.id).catch(() => {})
     state.running = false
     state.activeStream = null
+    this.invalidateListCaches()
     return { cancelled: true }
   }
 
@@ -560,6 +700,7 @@ export class WorkBuddyMobBridge {
       answers: {},
     })
     state.pendingApprovals.delete(String(approvalId))
+    this.invalidateListCaches()
     return { decided: true }
   }
 
@@ -584,6 +725,7 @@ export class WorkBuddyMobBridge {
       await this.client.replySession(sessionId, text)
     }
     state.pendingQuestions.delete(String(callId))
+    this.invalidateListCaches()
     return { answered: true }
   }
 
@@ -631,6 +773,7 @@ export class WorkBuddyMobBridge {
     if (modeId) {
       await this.acp.call('session/set_mode', { sessionId, modeId })
       state.currentModeId = modeId
+      this.invalidateListCaches()
     }
     return {
       permissionPreset: presetForMode(state.currentModeId),

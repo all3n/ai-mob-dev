@@ -51,6 +51,55 @@ function jsonText(value) {
   }
 }
 
+const GENERIC_SESSION_TITLE = /^(?:new session|session|untitled|未命名会话|新会话)$/i
+const DATE_LIKE_TITLE = /^\d{4}[-_/.]\d{1,2}(?:[-_/.]\d{1,2})?(?:[ T_-]\d{1,2}(?:[:-]\d{2}){0,2})?$/
+const GENERATED_WORKSPACE_DIR = /^\d{4}[-_.]\d{2}[-_.]\d{2}[-_. T]\d{2}[-_.:]\d{2}(?:[-_.:]\d{2})?$/
+
+function isGenericTitle(value) {
+  const title = String(value ?? '').trim()
+  return !title || GENERIC_SESSION_TITLE.test(title) || DATE_LIKE_TITLE.test(title)
+}
+
+/** Chats opened without a project often live in temp dirs or timestamped scratch folders. */
+function isEphemeralWorkspace(cwd) {
+  const raw = String(cwd ?? '').trim()
+  if (!raw) return true
+  const normalized = raw.replace(/\\/g, '/').replace(/\/+$/, '')
+  const leaf = normalized.split('/').pop() || ''
+  if (GENERATED_WORKSPACE_DIR.test(leaf)) return true
+  if (/^doubao-(?:probe|e2e|scratch|tmp|session)/i.test(leaf)) return true
+  return /(?:^|\/)(?:tmp|temp|var\/folders)(?:\/|$)/i.test(normalized)
+}
+
+function workspaceGroupTitle(cwd) {
+  const raw = String(cwd ?? '').trim()
+  return raw ? (raw.split(/[\\/]/).filter(Boolean).pop() || raw) : 'Ungrouped'
+}
+
+function firstUserMessageText(state) {
+  const item = state?.items?.find((entry) => entry.kind === 'user_message' && String(entry.text ?? '').trim())
+  return item ? String(item.text) : ''
+}
+
+function concreteTitle(rawTitle, state) {
+  const title = String(rawTitle ?? '').trim()
+  if (!isGenericTitle(title)) return title
+  const firstLine = firstUserMessageText(state).split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? ''
+  if (firstLine && !isGenericTitle(firstLine)) return firstLine.slice(0, 80)
+  return '未命名会话'
+}
+
+function applySessionTitle(state, listedTitle) {
+  const listed = String(listedTitle ?? '').trim()
+  if (!isGenericTitle(listed)) {
+    state.title = listed
+    return state.title
+  }
+  if (!isGenericTitle(state.title)) return state.title
+  state.title = concreteTitle(listed || state.title, state)
+  return state.title
+}
+
 function parseTimestamp(value) {
   if (value === undefined || value === null || value === '') return 0
   if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : 0
@@ -152,6 +201,22 @@ class SessionIndex {
     this.entries.set(sessionId, entry)
     this.save()
     return entry
+  }
+
+  /** Batch updates so a project refresh performs one cache-file rewrite instead of one per session. */
+  upsertMany(patches) {
+    let changed = false
+    for (const patch of patches ?? []) {
+      const sessionId = String(patch?.sessionId ?? '')
+      if (!sessionId) continue
+      const existing = this.entries.get(sessionId) ?? { sessionId, createdAt: Date.now(), updatedAt: Date.now() }
+      const entry = normalizeIndexEntry({ ...existing, ...patch, sessionId })
+      if (!entry.createdAt) entry.createdAt = Date.now()
+      if (!entry.updatedAt) entry.updatedAt = entry.createdAt
+      this.entries.set(sessionId, entry)
+      changed = true
+    }
+    if (changed) this.save()
   }
 
   save() {
@@ -322,6 +387,7 @@ export class DoubaoMobBridge {
     idleMs = 5 * 60 * 1000,
     permissionTimeoutMs = 10 * 60 * 1000,
     requestTimeoutMs = 60000,
+    listCacheMs = 2000,
     spawnImpl = undefined,
   } = {}) {
     this.command = command
@@ -331,7 +397,10 @@ export class DoubaoMobBridge {
     this.idleMs = Number.isFinite(idleMs) ? idleMs : 0
     this.permissionTimeoutMs = Number.isFinite(permissionTimeoutMs) ? permissionTimeoutMs : 0
     this.requestTimeoutMs = Number.isFinite(requestTimeoutMs) ? requestTimeoutMs : 60000
+    this.listCacheMs = Number.isFinite(listCacheMs) ? listCacheMs : 0
     this.spawnImpl = spawnImpl
+    this.acpSessionsCache = { at: 0, value: null }
+    this.acpSessionsInFlight = null
     this.index = new SessionIndex(sessionIndexPath)
     this.states = new Map()
     this.runtimes = new Set()
@@ -854,24 +923,40 @@ export class DoubaoMobBridge {
     }
   }
 
-  async fetchAcpSessions() {
-    const runtime = await this.ensureListRuntime()
-    const all = []
-    let cursor
-    for (let page = 0; page < 50; page += 1) {
-      const result = await runtime.client.request('session/list', cursor ? { cursor } : {})
-      const sessions = Array.isArray(result?.sessions) ? result.sessions : []
-      all.push(...sessions)
-      cursor = result?.nextCursor ?? result?.next_cursor
-      if (!cursor) break
+  invalidateSessionListCache() {
+    this.acpSessionsCache = { at: 0, value: null }
+  }
+
+  async fetchAcpSessions({ force = false } = {}) {
+    if (!force && this.acpSessionsCache.value && Date.now() - this.acpSessionsCache.at < this.listCacheMs) {
+      return this.acpSessionsCache.value
     }
-    return all
+    if (this.acpSessionsInFlight) return this.acpSessionsInFlight
+    const request = (async () => {
+      const runtime = await this.ensureListRuntime()
+      const all = []
+      let cursor
+      for (let page = 0; page < 50; page += 1) {
+        const result = await runtime.client.request('session/list', cursor ? { cursor } : {})
+        const sessions = Array.isArray(result?.sessions) ? result.sessions : []
+        all.push(...sessions)
+        cursor = result?.nextCursor ?? result?.next_cursor
+        if (!cursor) break
+      }
+      this.acpSessionsCache = { at: Date.now(), value: all }
+      return all
+    })().finally(() => {
+      this.acpSessionsInFlight = null
+    })
+    this.acpSessionsInFlight = request
+    return request
   }
 
   async listProjects() {
     let acpSessions = []
     try {
       acpSessions = await this.fetchAcpSessions()
+      delete this.lastListError
     } catch (err) {
       // session/list may be unsupported or the CLI may not be logged in yet. The local index
       // still keeps sessions created through this bridge visible.
@@ -904,7 +989,7 @@ export class DoubaoMobBridge {
       const state = this.states.get(sessionId)
       if (state) {
         if (!state.cwd && next.cwd) state.cwd = next.cwd
-        if (next.title && next.title !== 'New Session' && next.title !== 'Session' && state.title !== next.title) {
+        if (!isGenericTitle(next.title) && state.title !== next.title) {
           state.title = next.title
         }
       }
@@ -930,16 +1015,20 @@ export class DoubaoMobBridge {
     for (const entry of merged.values()) {
       const cwd = entry.cwd || ''
       const groupId = cwd || '__ungrouped__'
+      const state = this.states.get(entry.sessionId)
+      const title = state?.title && !isGenericTitle(state.title)
+        ? state.title
+        : concreteTitle(entry.title, state)
       if (!grouped.has(groupId)) {
         grouped.set(groupId, {
           id: groupId,
-          title: groupId === '__ungrouped__' ? 'Ungrouped' : (cwd.split(/[\\/]/).filter(Boolean).pop() || cwd),
+          title: isEphemeralWorkspace(cwd)
+            ? concreteTitle(title, state)
+            : workspaceGroupTitle(cwd),
           path: cwd,
           sessions: [],
         })
       }
-      const state = this.states.get(entry.sessionId)
-      const title = state?.title && state.title !== 'New Session' ? state.title : (entry.title || 'New Session')
       const lastText = state ? ([...state.items].reverse().find((item) => item.text)?.text ?? '') : ''
       grouped.get(groupId).sessions.push({
         sessionId: entry.sessionId,
@@ -964,7 +1053,7 @@ export class DoubaoMobBridge {
       const bTime = Math.max(0, ...b.sessions.map((session) => session.updatedAt ?? 0))
       return bTime - aTime
     })
-    for (const entry of dirty.values()) this.index.upsert(entry)
+    this.index.upsertMany([...dirty.values()])
     return { projects }
   }
 
@@ -1029,6 +1118,7 @@ export class DoubaoMobBridge {
       state.title = 'New Session'
       this.applySessionResult(state, result)
       this.touch(state)
+      this.invalidateSessionListCache()
     } catch (err) {
       this.runtimes.delete(runtime)
       await runtime.client.close().catch(() => {})
@@ -1041,6 +1131,7 @@ export class DoubaoMobBridge {
   async sendPrompt(sessionId, { text, mode = 'queue' } = {}) {
     const promptText = String(text ?? '')
     if (!promptText.trim()) throw new Error('prompt text is required')
+    this.invalidateSessionListCache()
     const state = this.stateFor(sessionId)
     const normalizedMode = mode === 'steer' ? 'queue' : mode === 'queue' ? 'queue' : mode
     const item = { id: `q-${Date.now()}-${state.queued.length + 1}`, mode: normalizedMode, text: promptText }

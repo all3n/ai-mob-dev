@@ -44,6 +44,16 @@ if (env.FAKE_ACP_PRELOAD !== '0') {
     updatedAt: 1700000001000,
     currentModeId: 'default',
   })
+  if (env.FAKE_ACP_SCRATCH === '1') {
+    sessions.set('dbao-scratch', {
+      sessionId: 'dbao-scratch',
+      cwd: 'C:/Users/test/AppData/Local/Temp/doubao-probe-abc123',
+      title: '检查临时目录脚本',
+      createdAt: 1700000002000,
+      updatedAt: 1700000008000,
+      currentModeId: 'default',
+    })
+  }
   nextSession = 3
 }
 

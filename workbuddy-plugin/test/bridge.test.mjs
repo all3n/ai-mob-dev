@@ -17,8 +17,18 @@ function wrap(payload) {
   return { data: payload }
 }
 
-function createMockCodeBuddy({ coldSession = false } = {}) {
+function createMockCodeBuddy({ coldSession = false, ephemeralSession = false } = {}) {
   const calls = []
+  const ephemeralReplayEvents = [
+    {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: 's3',
+        update: { sessionUpdate: 'user_message_chunk', messageId: 'u-eph', content: { type: 'text', text: '分析安装包完整性' } },
+      },
+    },
+  ]
   const coldReplayEvents = [
     {
       jsonrpc: '2.0',
@@ -108,6 +118,17 @@ function createMockCodeBuddy({ coldSession = false } = {}) {
           isCurrent: false,
         })
       }
+      if (ephemeralSession) {
+        sessions.push({
+          id: 's3',
+          name: 'New Session',
+          cwd: 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32',
+          createdAt: 1700000002000,
+          updatedAt: 1700000007000,
+          messageCount: 1,
+          isCurrent: false,
+        })
+      }
       json(res, 200, wrap({ sessions }))
       return
     }
@@ -121,6 +142,14 @@ function createMockCodeBuddy({ coldSession = false } = {}) {
         return
       }
       json(res, 200, wrap({ sessionId: 's2', cwd: 'C:/repo/other', events: coldReplayEvents }))
+      return
+    }
+    if (ephemeralSession && url.pathname === '/api/v1/sessions/s3/replay' && req.method === 'GET') {
+      json(res, 200, wrap({
+        sessionId: 's3',
+        cwd: 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32',
+        events: ephemeralReplayEvents,
+      }))
       return
     }
     if (url.pathname === '/api/v1/jobs' && req.method === 'GET') {
@@ -258,6 +287,14 @@ test('WorkBuddy bridge maps projects, timeline, approvals and prompts to the DSH
 
   const afterApproval = await fetch(`${apiUrl}/api/v1/workbuddy/sessions/s1`).then((r) => r.json())
   assert.equal(afterApproval.pendingApprovals.length, 0)
+
+  // Detail polling reuses the replayed history instead of downloading it again per poll.
+  const replayCallsBefore = mock.calls.filter((call) => call.path === '/api/v1/sessions/s1/replay').length
+  for (let i = 0; i < 3; i += 1) {
+    await fetch(`${apiUrl}/api/v1/dsh/sessions/s1`).then((r) => r.json())
+  }
+  const replayCallsAfter = mock.calls.filter((call) => call.path === '/api/v1/sessions/s1/replay').length
+  assert.equal(replayCallsAfter, replayCallsBefore)
 })
 
 test('WorkBuddy bridge replays sessions outside the CLI cwd by passing their project cwd', async (t) => {
@@ -287,4 +324,23 @@ test('WorkBuddy bridge replays sessions outside the CLI cwd by passing their pro
   const replayCalls = mock.calls.filter((call) => call.path === '/api/v1/sessions/s2/replay')
   assert.ok(replayCalls.length > 0, 'expected replay calls for s2')
   assert.ok(replayCalls.every((call) => call.query?.cwd === 'C:/repo/other'))
+})
+
+test('WorkBuddy bridge names scratch-folder projects and sessions from their conversation', async (t) => {
+  const mock = createMockCodeBuddy({ ephemeralSession: true })
+  const cliUrl = await listen(mock.server)
+  t.after(() => mock.server.close())
+
+  const bridge = new WorkBuddyMobBridge({ baseUrl: cliUrl })
+  const api = createWorkBuddyMobHttpServer(bridge)
+  const apiUrl = await listen(api)
+  t.after(() => api.close())
+  t.after(() => bridge.close())
+
+  const projects = await fetch(`${apiUrl}/api/v1/workbuddy/projects`).then((r) => r.json())
+  const scratch = projects.projects.find((project) => project.path === 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32')
+  assert.ok(scratch, 'expected the timestamp scratch workspace')
+  assert.equal(scratch.title, '分析安装包完整性')
+  assert.equal(scratch.sessions[0].title, '分析安装包完整性')
+  assert.equal(scratch.path, 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32')
 })
