@@ -6,8 +6,8 @@ Mobile bridge for the official **Doubao CLI** (`@bytedance/doubao-cli`). It spea
 without changes.
 
 ```
-Android Agent tab (/api/v1/dsh/*) — single endpoint 127.0.0.1:12545
-  └─ agent-gateway :12545  (AGENT_BACKEND=auto|doubao; backend chips in the app)
+Android Agent tab (/api/v1/dsh/*) — single endpoint 127.0.0.1:12543
+  └─ agent-gateway :12543  (AGENT_BACKEND=auto|doubao; backend chips in the app)
        └─ doubao-plugin :12546
             └─ doubao acp serve (stdio JSON-RPC 2.0)
                  └─ Doubao cloud service
@@ -95,7 +95,7 @@ AGENT_UPSTREAM_TOKEN=bridge-secret \
 npm start
 ```
 
-Then point `aidevmob-server` at the gateway (`--agent-addr 127.0.0.1:12545`), or leave the gateway on its default `AGENT_BACKEND=auto` and pick **Auto / 豆包** in the Android Agent tab's backend chip row. Root `install.bat --install-doubao-cli` / `install.sh --install-doubao-cli` installs the CLI when missing and configures the gateway.
+Then point `aidevmob-server` at the gateway (`--agent-addr 127.0.0.1:12543`), or leave the gateway on its default `AGENT_BACKEND=auto` and pick **Auto / 豆包** in the Android Agent tab's backend chip row. Root `install.bat --install-doubao-cli` / `install.sh --install-doubao-cli` installs the CLI when missing and configures the gateway.
 
 ## Routes
 

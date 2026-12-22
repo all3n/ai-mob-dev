@@ -112,7 +112,7 @@ class AppSettings(context: Context) {
         const val DEFAULT_DSH_HOST = "127.0.0.1"
 
         /** Unified `agent-gateway` port, the single endpoint shared by DSH / WorkBuddy / Doubao. */
-        const val DEFAULT_DSH_PORT = 12545
+        const val DEFAULT_DSH_PORT = 12543
 
         private const val KEY_FONT_SIZE = "terminalFontSize"
         private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"

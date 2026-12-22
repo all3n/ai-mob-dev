@@ -11,13 +11,13 @@ cd server
 go run ./cmd/aidevmob-server \
   --api-addr 127.0.0.1:12541 \
   --mcp-addr 127.0.0.1:12542 \
-  --agent-addr 127.0.0.1:12545
+  --agent-addr 127.0.0.1:12543
 ```
 
 The API and preview proxy listen on `127.0.0.1:12541`. The local MCP HTTP
 endpoint listens on `127.0.0.1:12542`. Requests to `/api/v1/dsh/*` (and the
 `/api/v1/workbuddy/*` / `/api/v1/doubao/*` / `/api/v1/agent/*` aliases) on the API listener are
-proxied to the single `--agent-addr` upstream (`127.0.0.1:12545` by default,
+proxied to the single `--agent-addr` upstream (`127.0.0.1:12543` by default,
 served by `../agent-gateway`). `--dsh-addr` is still accepted as a deprecated
 alias for `--agent-addr`. Configure FRPC yourself so the phone's visitor port
 reaches the API address; this module does not start or configure `frps`/`frpc`.

@@ -350,6 +350,8 @@ test('gateway backend catalog is local, authenticated, and reports 502 when auto
 test('loadConfig accepts auto backend and priority order', () => {
   const defaults = loadConfig({})
   assert.equal(defaults.backend, 'auto')
+  assert.equal(defaults.listen, '127.0.0.1:12543')
+  assert.equal(defaults.upstreams.dsh, 'http://127.0.0.1:12545')
   assert.deepEqual(defaults.autoPriority, ['dsh', 'workbuddy', 'doubao'])
   assert.equal(defaults.healthCacheMs, 1000)
   assert.equal(defaults.probeTimeoutMs, 800)

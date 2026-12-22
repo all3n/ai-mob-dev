@@ -349,8 +349,25 @@ export class WorkBuddyMobBridge {
     if (sessionId) this.ingestUpdate(sessionId, notification, { fromReplay: false })
   }
 
-  async loadReplay(sessionId) {
-    const replay = await this.client.sessionReplay(sessionId)
+  async resolveSessionCwd(sessionId, cwdHint = '') {
+    const hint = String(cwdHint ?? '')
+    if (hint) return hint
+    const state = this.states.get(sessionId)
+    if (state?.cwd) return state.cwd
+    try {
+      const result = await this.client.listSessions('*')
+      const sessions = Array.isArray(result?.sessions) ? result.sessions : []
+      const match = sessions.find((session) => String(session.id ?? '') === String(sessionId))
+      if (match?.cwd) return String(match.cwd)
+    } catch {
+      // Fall back to a cwd-less replay, which works for sessions in the CLI's own cwd.
+    }
+    return ''
+  }
+
+  async loadReplay(sessionId, cwdHint = '') {
+    const cwd = await this.resolveSessionCwd(sessionId, cwdHint)
+    const replay = await this.client.sessionReplay(sessionId, cwd)
     const events = Array.isArray(replay?.events) ? replay.events : []
     for (const event of events) {
       this.ingestUpdate(sessionId, event, { fromReplay: true })
@@ -370,7 +387,7 @@ export class WorkBuddyMobBridge {
     // Replay is the only public endpoint that exposes pending interruptions without attaching an
     // ACP writer. Failures are isolated so one cold session cannot hide the whole project list.
     await Promise.all(sessions.map((session) =>
-      this.loadReplay(String(session.id ?? '')).catch(() => null)
+      this.loadReplay(String(session.id ?? ''), String(session.cwd ?? '')).catch(() => null)
     ))
     const grouped = new Map()
 

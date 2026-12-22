@@ -38,7 +38,7 @@ class DshIntegrationTest {
               "backendOverride": true,
               "autoPriority": ["workbuddy", "dsh", "doubao"],
               "backends": {
-                "dsh": { "url": "http://127.0.0.1:12543", "available": true, "service": "dsh-plugin", "version": "0.1.0" },
+                "dsh": { "url": "http://127.0.0.1:12545", "available": true, "service": "dsh-plugin", "version": "0.1.0" },
                 "workbuddy": { "url": "http://127.0.0.1:12544", "available": true, "service": "workbuddy-plugin", "version": "0.1.0" },
                 "doubao": { "url": "http://127.0.0.1:12546", "available": false, "service": "doubao-plugin", "version": "0.1.0" }
               }
@@ -93,7 +93,7 @@ class DshIntegrationTest {
         val client = DshApiClient(
             endpointProvider = {
                 DshApiClient.EndpointInfo(
-                    baseUrl = "http://127.0.0.1:12545",
+                    baseUrl = "http://127.0.0.1:12543",
                     displayLabel = "gateway",
                     token = null,
                     tunnelId = null,
@@ -625,7 +625,7 @@ class DshIntegrationTest {
             - [ ] 待真机体验
 
             ```kotlin
-            val endpoint = "http://127.0.0.1:12543"
+            val endpoint = "http://127.0.0.1:12545"
             println(endpoint)
             ```
 
@@ -655,7 +655,7 @@ class DshIntegrationTest {
         val blocks = DshMarkdownParser.extractCodeBlocks(assistantReply)
         assertEquals(2, blocks.size)
         assertEquals("kotlin", blocks[0].language)
-        assertTrue(blocks[0].code.contains("127.0.0.1:12543"))
+        assertTrue(blocks[0].code.contains("127.0.0.1:12545"))
         assertEquals("bash", blocks[1].language)
         assertEquals("./gradlew :app:assembleRelease", blocks[1].code)
 

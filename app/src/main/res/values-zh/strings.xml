@@ -460,7 +460,7 @@
     <string name="dsh_endpoint_hint_tunnel">经由 FRPC 隧道</string>
     <string name="dsh_endpoint_direct">直连（自定义 Host 与端口）</string>
     <string name="dsh_endpoint_hint_host">Host（默认 127.0.0.1）</string>
-    <string name="dsh_endpoint_hint_port">端口（统一网关 12545，aidevmob-server 12541，插件直连 12543）</string>
+    <string name="dsh_endpoint_hint_port">端口（统一网关 12543，aidevmob-server 12541，插件直连 12545）</string>
     <string name="dsh_endpoint_hint_token">Bearer Token（可选）</string>
     <string name="dsh_new_session_title">在「%1$s」新建会话</string>
     <string name="dsh_new_session_hint_cwd">项目目录 (cwd)</string>

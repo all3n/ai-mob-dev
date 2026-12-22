@@ -208,21 +208,21 @@ echo.
 echo Done. The plugin was installed into DSH home.
 echo If DeepSeek Harness is already running, wait for the home patch to reload
 echo or restart DeepSeek Harness.
-echo Plugin health check: http://127.0.0.1:12543/api/v1/dsh/healthz
+echo Plugin health check: http://127.0.0.1:12545/api/v1/dsh/healthz
 set "EXIT_CODE=0"
 if /i "%SKIP_GATEWAY%"=="0" if exist "%PLUGIN_DIR%\..\install.bat" call :install_gateway
 goto :finish
 
 :install_gateway
 echo.
-echo Installing unified agent gateway on port 12545 (one-click)...
+echo Installing unified agent gateway on port 12543 (one-click)...
 call "%PLUGIN_DIR%\..\install.bat" --gateway-only --no-pause
 if errorlevel 1 (
   echo [WARN] Unified agent gateway setup did not complete.
   echo        Run "%PLUGIN_DIR%\..\install.bat" --gateway-only manually to retry.
   exit /b 1
 )
-echo Gateway health check: http://127.0.0.1:12545/healthz
+echo Gateway health check: http://127.0.0.1:12543/healthz
 exit /b 0
 
 :success_dry
@@ -261,7 +261,7 @@ echo The installer detects DSH_INSTALL_DIR, the DeepSeek Harness Desktop app,
 echo dsh on PATH, and the default source checkout. It registers this plugin
 echo in DSH_HOME\cordis.patch.yml and links existing profile HMR roots.
 echo It then runs the repository root install.bat --gateway-only to configure
-echo and start the unified agent gateway (single port 12545).
+echo and start the unified agent gateway (single port 12543).
 echo.
 echo Environment:
 echo   DSH_HOME        DSH data directory, default %%USERPROFILE%%\.dsh

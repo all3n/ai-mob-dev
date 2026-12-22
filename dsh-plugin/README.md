@@ -2,7 +2,7 @@
 
 DeepSeek Harness (`dsh`) plugin that links `~/work/deepseek-harness` with `ai-mob-dev`:
 
-1. **Mobile REST & SSE API (`127.0.0.1:12543`, `/api/v1/dsh/*`)**:
+1. **Mobile REST & SSE API (`127.0.0.1:12545`, `/api/v1/dsh/*`)**:
    - `GET /api/v1/dsh/healthz` — health status
    - `GET /api/v1/dsh/projects` — list all workspaces (projects) and their sessions with running status, latest message preview, and pending approval/question counts
    - `POST /api/v1/dsh/sessions` — create a new session in a project (`workspaceId` or `cwd`) with an optional initial prompt
@@ -30,7 +30,7 @@ dsh-plugin\install.bat
 
 The installer detects Windows DeepSeek Harness from `DSH_INSTALL_DIR`, the Desktop installation under `%LOCALAPPDATA%\Programs\DeepSeek Harness` or Program Files, `dsh` on `PATH`, or a source checkout. It registers the plugin in `%DSH_HOME%\cordis.patch.yml` (default `%USERPROFILE%\.dsh`) and links the plugin into the HMR roots of existing profiles. An existing `aidevmob` entry is left unchanged.
 
-Use `--dry-run` to preview the detection and changes, `--no-pause` when running unattended, and `--skip-gateway` to skip the unified gateway setup. By default the installer then calls the root `install.bat --gateway-only --no-pause`, which configures and starts `agent-gateway` on `127.0.0.1:12545`. `DSH_HOME`, `DSH_INSTALL_DIR`, and `DSH_REPO` override the detected paths.
+Use `--dry-run` to preview the detection and changes, `--no-pause` when running unattended, and `--skip-gateway` to skip the unified gateway setup. By default the installer then calls the root `install.bat --gateway-only --no-pause`, which configures and starts `agent-gateway` on `127.0.0.1:12543`. `DSH_HOME`, `DSH_INSTALL_DIR`, and `DSH_REPO` override the detected paths.
 
 ### macOS / Linux
 
@@ -40,7 +40,7 @@ Run from the root of `ai-mob-dev`:
 ./scripts/link_dsh.sh
 ```
 
-This registers the plugin in `~/.dsh/cordis.patch.yml` (the global home patch layer loaded by all `deepseek-harness` profiles, including `dsh web`, `desktop`, and `dsh-tui`). Unless `--skip-gateway` is given, it then runs the root `install.sh --gateway-only --no-pause` to configure and start the unified `agent-gateway` on `127.0.0.1:12545`.
+This registers the plugin in `~/.dsh/cordis.patch.yml` (the global home patch layer loaded by all `deepseek-harness` profiles, including `dsh web`, `desktop`, and `dsh-tui`). Unless `--skip-gateway` is given, it then runs the root `install.sh --gateway-only --no-pause` to configure and start the unified `agent-gateway` on `127.0.0.1:12543`.
 
 You can also pass it explicitly on launch:
 

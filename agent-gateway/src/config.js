@@ -2,7 +2,7 @@ export const BACKENDS = new Set(['dsh', 'workbuddy', 'doubao'])
 export const AUTO_BACKEND = 'auto'
 
 const DEFAULT_UPSTREAMS = {
-  dsh: 'http://127.0.0.1:12543',
+  dsh: 'http://127.0.0.1:12545',
   workbuddy: 'http://127.0.0.1:12544',
   doubao: 'http://127.0.0.1:12546',
 }
@@ -44,10 +44,10 @@ function parseInteger(value, fallback, { min = 0 } = {}) {
 }
 
 export function parseListenAddr(addr) {
-  const value = String(addr ?? '127.0.0.1:12545').trim()
+  const value = String(addr ?? '127.0.0.1:12543').trim()
   const separator = value.lastIndexOf(':')
   if (separator <= 0) {
-    return { host: '127.0.0.1', port: 12545 }
+    return { host: '127.0.0.1', port: 12543 }
   }
   const port = Number.parseInt(value.slice(separator + 1), 10)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -71,7 +71,7 @@ export function loadConfig(env = process.env) {
     doubao: String(env.DOUBAO_UPSTREAM ?? DEFAULT_UPSTREAMS.doubao),
   }
   return {
-    listen: String(env.AIDEVMOB_AGENT_ADDR ?? '127.0.0.1:12545'),
+    listen: String(env.AIDEVMOB_AGENT_ADDR ?? '127.0.0.1:12543'),
     backend,
     upstreams,
     autoPriority: parseAutoPriority(env.AGENT_AUTO_PRIORITY),

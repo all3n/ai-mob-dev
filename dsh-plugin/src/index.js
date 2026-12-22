@@ -31,12 +31,12 @@ const MCP_GUIDANCE =
 /**
  * Cordis plugin entry point for `@aidevmob/dsh-plugin`.
  *
- * Mounts the mobile HTTP API on `127.0.0.1:12543` (or `AIDEVMOB_DSH_ADDR` / `config.apiAddr`),
+ * Mounts the mobile HTTP API on `127.0.0.1:12545` (or `AIDEVMOB_DSH_ADDR` / `config.apiAddr`),
  * bridges DeepSeek Harness workspaces, sessions, prompts, approvals, and questions, and
  * registers the `aidevmob-server` MCP endpoint (`http://127.0.0.1:12542/mcp`) when `mcpManager` is present.
  */
 export function apply(ctx, config = {}) {
-  const apiAddr = String(config.apiAddr ?? process.env.AIDEVMOB_DSH_ADDR ?? '127.0.0.1:12543')
+  const apiAddr = String(config.apiAddr ?? process.env.AIDEVMOB_DSH_ADDR ?? '127.0.0.1:12545')
   const apiToken = String(config.apiToken ?? process.env.AIDEVMOB_API_TOKEN ?? '')
   const mcpUrl = String(config.mcpUrl ?? process.env.AIDEVMOB_MCP_URL ?? 'http://127.0.0.1:12542/mcp')
   const registerMcp = config.registerMcp !== false
@@ -48,7 +48,7 @@ export function apply(ctx, config = {}) {
     const server = createDshMobHttpServer(bridge, { token: apiToken })
     const colonIdx = apiAddr.lastIndexOf(':')
     const host = colonIdx > 0 ? apiAddr.slice(0, colonIdx) : '127.0.0.1'
-    const port = colonIdx > 0 ? Number.parseInt(apiAddr.slice(colonIdx + 1), 10) : 12543
+    const port = colonIdx > 0 ? Number.parseInt(apiAddr.slice(colonIdx + 1), 10) : 12545
 
     server.on('error', (err) => {
       ctx.logger?.warn?.(`aidevmob: failed to bind mobile bridge on ${host}:${port}: ${String(err)}`)
