@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const DefaultAgentAddr = "127.0.0.1:12545"
+const DefaultAgentAddr = "127.0.0.1:12543"
 
 type API struct {
 	store     *Store

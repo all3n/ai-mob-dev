@@ -64,7 +64,7 @@ cd server
 go run ./cmd/aidevmob-server \
   --api-addr 127.0.0.1:12541 \
   --mcp-addr 127.0.0.1:12542 \
-  --dsh-addr 127.0.0.1:12543
+  --dsh-addr 127.0.0.1:12545
 ```
 
 After MCP registers `test_app` port `31234`, the API proxies
@@ -82,7 +82,7 @@ authentication details.
 
 On Windows, run `dsh-plugin\install.bat` instead — or simply run the root `install.bat` to register the plugin and the unified gateway in one go. It detects the installed Windows DeepSeek Harness (Desktop, `dsh` on `PATH`, or a source checkout) and registers the plugin in `%DSH_HOME%\cordis.patch.yml` (default `%USERPROFILE%\.dsh`).
 
-This adds the plugin to `~/.dsh/cordis.patch.yml`. When DeepSeek Harness runs, the plugin serves `/api/v1/dsh/*` on `127.0.0.1:12543` (also reverse-proxied by `aidevmob-server` on `127.0.0.1:12541/api/v1/dsh/*`) and registers `http://127.0.0.1:12542/mcp` with `mcpManager`. From the **Agent** tab in the Android app, you can browse projects and sessions, view live session progress, send prompts (`queue` / `steer`), stop active turns, and approve tool calls or answer agent questions.
+This adds the plugin to `~/.dsh/cordis.patch.yml`. When DeepSeek Harness runs, the plugin serves `/api/v1/dsh/*` on `127.0.0.1:12545` (also reverse-proxied by `aidevmob-server` on `127.0.0.1:12541/api/v1/dsh/*`) and registers `http://127.0.0.1:12542/mcp` with `mcpManager`. From the **Agent** tab in the Android app, you can browse projects and sessions, view live session progress, send prompts (`queue` / `steer`), stop active turns, and approve tool calls or answer agent questions.
 
 ### Unified agent API gateway (`agent-gateway/`)
 
@@ -92,7 +92,8 @@ This adds the plugin to `~/.dsh/cordis.patch.yml`. When DeepSeek Harness runs, t
 # Pin the DSH backend (auto is the default)
 cd agent-gateway && npm start
 
-# WorkBuddy backend (codebuddy --serve must already be running)
+# WorkBuddy backend (codebuddy --serve must already be running; set
+# CODEBUDDY_CONFIG_DIR=%USERPROFILE%\.workbuddy to see WorkBuddy desktop sessions)
 AGENT_BACKEND=workbuddy \
 WORKBUDDY_UPSTREAM=http://127.0.0.1:12544 \
 AGENT_API_TOKEN=mob-secret \
@@ -107,13 +108,13 @@ AGENT_UPSTREAM_TOKEN=bridge-secret \
 npm start
 ```
 
-It listens on `127.0.0.1:12545` — one port shared by all three backends. `AGENT_BACKEND` defaults to `auto`, which probes each upstream's `/healthz` in `AGENT_AUTO_PRIORITY` order (`dsh,workbuddy,doubao`) and picks the first available one; you can also pin `dsh`, `workbuddy`, or `doubao`, or override per request with `X-Agent-Backend: auto|dsh|workbuddy|doubao`. The upstreams are `@aidevmob/dsh-plugin` (`:12543`), the `workbuddy-plugin/` bridge (`:12544`, backed by `codebuddy --serve`), and the `doubao-plugin/` ACP bridge (`:12546`, backed by `doubao acp serve`). `GET /api/v1/dsh/gateway/backends` reports which backends are online and which one `auto` currently resolves to.
+It listens on `127.0.0.1:12543` — one port shared by all three backends. `AGENT_BACKEND` defaults to `auto`, which probes each upstream's `/healthz` in `AGENT_AUTO_PRIORITY` order (`dsh,workbuddy,doubao`) and picks the first available one; you can also pin `dsh`, `workbuddy`, or `doubao`, or override per request with `X-Agent-Backend: auto|dsh|workbuddy|doubao`. The upstreams are `@aidevmob/dsh-plugin` (`:12545`), the `workbuddy-plugin/` bridge (`:12544`, backed by `codebuddy --serve`), and the `doubao-plugin/` ACP bridge (`:12546`, backed by `doubao acp serve`). `GET /api/v1/dsh/gateway/backends` reports which backends are online and which one `auto` currently resolves to.
 
-The Android **Agent** tab connects to this one endpoint (default `127.0.0.1:12545`) and shows a backend chip row (**Auto / DSH / WorkBuddy / Doubao**) with online/offline dots, so switching backends needs no reconfiguration. Session polling is incremental (`afterSeq`), faster while a turn is running and slower when idle, and keeps unsent drafts, a "back to latest" button and connection-loss banner. `aidevmob-server` can still front the gateway with `--agent-addr 127.0.0.1:12545`. See `agent-gateway/README.md` and `doubao-plugin/README.md` for setup, prerequisites and known Doubao gaps (existing desktop/cloud history is not importable, and `steer` is queued as a new turn).
+The Android **Agent** tab connects to this one endpoint (default `127.0.0.1:12543`) and shows a backend chip row (**Auto / DSH / WorkBuddy / Doubao**) with online/offline dots, so switching backends needs no reconfiguration. Session polling is incremental (`afterSeq`), faster while a turn is running and slower when idle, and keeps unsent drafts, a "back to latest" button and connection-loss banner. `aidevmob-server` can still front the gateway with `--agent-addr 127.0.0.1:12543`. See `agent-gateway/README.md` and `doubao-plugin/README.md` for setup, prerequisites and known Doubao gaps (existing desktop/cloud history is not importable, and `steer` is queued as a new turn).
 
 ### One-click install (`install.bat` / `install.sh`)
 
-Run `install.bat` on Windows (or `./install.sh` on macOS/Linux) from the repository root. It checks Node.js 18+, registers the DSH plugin when available, detects WorkBuddy and Doubao CLIs, writes `~/.aidevmob/agent-gateway.env`, registers logon autostart and starts the gateway on `127.0.0.1:12545`. Useful flags: `--backend auto|dsh|workbuddy|doubao`, `--gateway-only`, `--skip-dsh`, `--no-autostart`, `--no-start`, `--install-doubao-cli`, `--dry-run`. The existing `dsh-plugin/install.bat` and `scripts/link_dsh.sh` now call this gateway setup after registering the plugin, unless `--skip-gateway` is passed. Manage the gateway later with `node scripts/agent-gateway-ctl.mjs status|start|stop|restart|configure|install-autostart|uninstall-autostart`.
+Run `install.bat` on Windows (or `./install.sh` on macOS/Linux) from the repository root. It checks Node.js 18+, registers the DSH plugin when available, detects WorkBuddy and Doubao CLIs, writes `~/.aidevmob/agent-gateway.env`, registers logon autostart and starts the gateway on `127.0.0.1:12543`. Useful flags: `--backend auto|dsh|workbuddy|doubao`, `--gateway-only`, `--skip-dsh`, `--no-autostart`, `--no-start`, `--install-doubao-cli`, `--dry-run`. The existing `dsh-plugin/install.bat` and `scripts/link_dsh.sh` now call this gateway setup after registering the plugin, unless `--skip-gateway` is passed. Manage the gateway later with `node scripts/agent-gateway-ctl.mjs status|start|stop|restart|configure|install-autostart|uninstall-autostart`.
 
 ### C++ FRPC preview
 

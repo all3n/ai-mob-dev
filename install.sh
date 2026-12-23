@@ -35,7 +35,7 @@ Usage: ./install.sh [options]
 
 This installer registers the DSH plugin when available, detects WorkBuddy and
 Doubao CLI, writes ~/.aidevmob/agent-gateway.env, registers login autostart,
-and starts the single-port gateway on 127.0.0.1:12545.
+and starts the single-port gateway on 127.0.0.1:12543.
 EOF
 }
 
@@ -144,6 +144,7 @@ echo "[2/4] Detecting agent backends"
 if command -v codebuddy >/dev/null 2>&1; then
   echo "[OK] WorkBuddy: codebuddy on PATH"
   echo "     Start it with: codebuddy --serve --port 8321"
+  echo "     (set CODEBUDDY_CONFIG_DIR=\"\$HOME/.workbuddy\" to read WorkBuddy desktop sessions)"
   echo "     Then set CODEBUDDY_GATEWAY_TOKEN and run workbuddy-plugin (see workbuddy-plugin/README.md)."
 else
   echo "[INFO] WorkBuddy Code CLI not found on PATH. Install WorkBuddy or add codebuddy to PATH."
@@ -166,14 +167,14 @@ else
 fi
 
 echo
-echo "[3/4] Unified agent gateway (port 12545)"
+echo "[3/4] Unified agent gateway (port 12543)"
 if [[ "${DRY_RUN}" -eq 1 ]]; then
   node "${CTL}" configure --backend "${BACKEND}" --dry-run
   if [[ "${NO_AUTOSTART}" -eq 0 ]]; then
     node "${CTL}" install-autostart --backend "${BACKEND}" --dry-run
   fi
   if [[ "${NO_START}" -eq 0 ]]; then
-    echo "[DRY-RUN] Would start the gateway on 127.0.0.1:12545 and print its status."
+    echo "[DRY-RUN] Would start the gateway on 127.0.0.1:12543 and print its status."
   fi
 else
   node "${CTL}" configure --backend "${BACKEND}"
@@ -190,8 +191,8 @@ fi
 
 echo
 echo "[4/4] Done"
-echo "  Gateway endpoint : http://127.0.0.1:12545"
-echo "  Android endpoint : 127.0.0.1:12545 (unified gateway, default; 12541 aidevmob-server also works)"
+echo "  Gateway endpoint : http://127.0.0.1:12543"
+echo "  Android endpoint : 127.0.0.1:12543 (unified gateway, default; 12541 aidevmob-server also works)"
 echo "  Backend selection: Agent tab chips (Auto / DSH / WorkBuddy / Doubao)"
 echo "  Manage gateway   : node scripts/agent-gateway-ctl.mjs status | stop | restart"
 if [[ "${DRY_RUN}" -eq 1 ]]; then

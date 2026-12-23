@@ -172,7 +172,7 @@ rem ------------------------------------------------------------------
 rem 2. Configure the single-port gateway
 rem ------------------------------------------------------------------
 echo.
-echo [3/4] Unified agent gateway [port 12545]
+echo [3/4] Unified agent gateway [port 12543]
 if /i "%DRY_RUN%"=="1" goto :gateway_dry_run
 node "%CTL%" configure --backend "%BACKEND%"
 if errorlevel 1 goto :gateway_fail
@@ -197,13 +197,13 @@ node "%CTL%" install-autostart --backend "%BACKEND%" --dry-run
 if errorlevel 1 goto :gateway_fail
 :gateway_dry_start
 if "%NO_START%"=="1" goto :gateway_done
-echo [DRY-RUN] Would start the gateway on 127.0.0.1:12545 and print its status.
+echo [DRY-RUN] Would start the gateway on 127.0.0.1:12543 and print its status.
 
 :gateway_done
 echo.
 echo [4/4] Done
-echo   Gateway endpoint : http://127.0.0.1:12545
-echo   Android endpoint : 127.0.0.1:12545 ^(unified gateway, default^) - 12541 aidevmob-server also works
+echo   Gateway endpoint : http://127.0.0.1:12543
+echo   Android endpoint : 127.0.0.1:12543 ^(unified gateway, default^) - 12541 aidevmob-server also works
 echo   Backend selection: Agent tab chips ^(Auto / DSH / WorkBuddy / Doubao^)
 echo   Manage gateway   : node scripts\agent-gateway-ctl.mjs status ^| stop ^| restart
 if /i "%DRY_RUN%"=="1" echo [DRY-RUN] Finished. No changes were made.
@@ -254,7 +254,7 @@ echo   -h, --help           Show this help
 echo.
 echo This installer registers the DSH plugin when available, detects WorkBuddy and
 echo Doubao CLI, writes %%USERPROFILE%%\.aidevmob\agent-gateway.env, registers
-echo logon autostart, and starts the single-port gateway on 127.0.0.1:12545.
+echo logon autostart, and starts the single-port gateway on 127.0.0.1:12543.
 echo.
 echo Environment:
 echo   DSH_HOME, DSH_INSTALL_DIR, DSH_REPO  Passed through to dsh-plugin\install.bat

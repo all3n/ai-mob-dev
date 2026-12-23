@@ -473,7 +473,7 @@
     <string name="dsh_endpoint_hint_tunnel">Via FRPC Tunnel</string>
     <string name="dsh_endpoint_direct">Direct (Host &amp; Port)</string>
     <string name="dsh_endpoint_hint_host">Host (default 127.0.0.1)</string>
-    <string name="dsh_endpoint_hint_port">Port (12545 agent-gateway, 12541 aidevmob-server, 12543 plugin direct)</string>
+    <string name="dsh_endpoint_hint_port">Port (12543 agent-gateway, 12541 aidevmob-server, 12545 plugin direct)</string>
     <string name="dsh_endpoint_hint_token">Bearer Token (optional)</string>
     <string name="dsh_new_session_title">New Session in %1$s</string>
     <string name="dsh_new_session_hint_cwd">Project Folder (cwd)</string>

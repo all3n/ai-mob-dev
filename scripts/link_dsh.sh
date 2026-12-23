@@ -91,9 +91,9 @@ fi
 
 if [[ "${SKIP_GATEWAY}" -eq 0 && -f "${REPO_ROOT}/install.sh" ]]; then
   echo
-  echo "Installing unified agent gateway on port 12545 (one-click)..."
+  echo "Installing unified agent gateway on port 12543 (one-click)..."
   if bash "${REPO_ROOT}/install.sh" --gateway-only --no-pause; then
-    echo "Gateway health check: http://127.0.0.1:12545/healthz"
+    echo "Gateway health check: http://127.0.0.1:12543/healthz"
   else
     echo "[WARN] Unified agent gateway setup did not complete." >&2
     echo "       Run ./install.sh --gateway-only to retry." >&2

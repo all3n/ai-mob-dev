@@ -12,7 +12,7 @@ import java.net.URLEncoder
 
 /**
  * HTTP client for the AiDevMob agent API (`/api/v1/dsh/...`), reachable through the unified
- * `agent-gateway` (port 12545) or `aidevmob-server` (port 12541). The backend (DSH / WorkBuddy /
+ * `agent-gateway` (port 12543) or `aidevmob-server` (port 12541). The backend (DSH / WorkBuddy /
  * Doubao) is selected with the `X-Agent-Backend` header on the same endpoint.
  */
 class DshApiClient(

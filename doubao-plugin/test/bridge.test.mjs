@@ -428,3 +428,17 @@ test('resolves Windows npm .cmd shims to their Node entry point', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('names non-project scratch sessions from the conversation instead of temp paths', async (t) => {
+  const { bridge } = createBridge(t, {
+    overrides: { env: { ...process.env, FAKE_ACP_SCRATCH: '1' } },
+  })
+  const api = await createApi(t, bridge)
+
+  const projects = await getJson(`${api.url}/api/v1/doubao/projects`)
+  assert.equal(projects.status, 200)
+  const scratch = projects.body.projects.find((project) => project.path === 'C:/Users/test/AppData/Local/Temp/doubao-probe-abc123')
+  assert.ok(scratch, 'expected the temp scratch project')
+  assert.equal(scratch.title, '检查临时目录脚本')
+  assert.equal(scratch.sessions[0].title, '检查临时目录脚本')
+})

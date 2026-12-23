@@ -1,8 +1,8 @@
 # @aidevmob/agent-gateway
 
-Single-process API gateway for the AiDevMob Android client. It exposes one canonical mobile API — `/api/v1/dsh/*` — on a single port (`127.0.0.1:12545`) and forwards it to one of three backends:
+Single-process API gateway for the AiDevMob Android client. It exposes one canonical mobile API — `/api/v1/dsh/*` — on a single port (`127.0.0.1:12543`) and forwards it to one of three backends:
 
-- `dsh` — `@aidevmob/dsh-plugin` running inside DeepSeek Harness (default `http://127.0.0.1:12543`)
+- `dsh` — `@aidevmob/dsh-plugin` running inside DeepSeek Harness (default `http://127.0.0.1:12545`)
 - `workbuddy` — `@aidevmob/workbuddy-bridge` (default `http://127.0.0.1:12544`)
 - `doubao` — `@aidevmob/doubao-bridge` (default `http://127.0.0.1:12546`)
 - `auto` (default) — probes each upstream's `/healthz` and picks the first available backend in `AGENT_AUTO_PRIORITY` order (`dsh,workbuddy,doubao`)
@@ -15,16 +15,16 @@ Aliases `/api/v1/workbuddy/*`, `/api/v1/doubao/*` and `/api/v1/agent/*` are acce
 npm start
 ```
 
-Defaults to `127.0.0.1:12545`. Environment variables:
+Defaults to `127.0.0.1:12543`. Environment variables:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AIDEVMOB_AGENT_ADDR` | `127.0.0.1:12545` | Gateway listen address |
+| `AIDEVMOB_AGENT_ADDR` | `127.0.0.1:12543` | Gateway listen address |
 | `AGENT_BACKEND` | `auto` | `auto`, `dsh`, `workbuddy` or `doubao` |
 | `AGENT_AUTO_PRIORITY` | `dsh,workbuddy,doubao` | Probe order used when `AGENT_BACKEND=auto` |
 | `AGENT_HEALTH_CACHE_MS` | `1000` | How long upstream health results are cached |
 | `AGENT_PROBE_TIMEOUT_MS` | `800` | Per-upstream `/healthz` probe timeout |
-| `DSH_UPSTREAM` | `http://127.0.0.1:12543` | DSH plugin HTTP address |
+| `DSH_UPSTREAM` | `http://127.0.0.1:12545` | DSH plugin HTTP address |
 | `WORKBUDDY_UPSTREAM` | `http://127.0.0.1:12544` | WorkBuddy bridge HTTP address |
 | `DOUBAO_UPSTREAM` | `http://127.0.0.1:12546` | Doubao bridge HTTP address |
 | `AGENT_API_TOKEN` / `AIDEVMOB_API_TOKEN` | empty | Bearer token clients must present |
@@ -59,7 +59,7 @@ npm start
 `../scripts/agent-gateway-ctl.mjs` configures and runs the gateway as a background service:
 
 ```bash
-node scripts/agent-gateway-ctl.mjs configure --backend auto --addr 127.0.0.1:12545
+node scripts/agent-gateway-ctl.mjs configure --backend auto --addr 127.0.0.1:12543
 node scripts/agent-gateway-ctl.mjs start
 node scripts/agent-gateway-ctl.mjs status
 node scripts/agent-gateway-ctl.mjs stop
@@ -75,10 +75,10 @@ From the repository root, `install.bat` (Windows) and `install.sh` (macOS/Linux)
 Point the Go server at the gateway instead of at individual plugins:
 
 ```bash
-go run ./cmd/aidevmob-server --agent-addr 127.0.0.1:12545
+go run ./cmd/aidevmob-server --agent-addr 127.0.0.1:12543
 ```
 
-The Android app defaults to this single gateway port (`127.0.0.1:12545`, or the gateway over an FRPC tunnel). Backend selection lives in the app's Agent tab chip row (**Auto / DSH / WorkBuddy / Doubao**) and is sent on every request as `X-Agent-Backend`; online/offline dots come from `GET /api/v1/dsh/gateway/backends`. `aidevmob-server` (`127.0.0.1:12541/api/v1/dsh/*`) still works as a first hop in front of the gateway.
+The Android app defaults to this single gateway port (`127.0.0.1:12543`, or the gateway over an FRPC tunnel). Backend selection lives in the app's Agent tab chip row (**Auto / DSH / WorkBuddy / Doubao**) and is sent on every request as `X-Agent-Backend`; online/offline dots come from `GET /api/v1/dsh/gateway/backends`. `aidevmob-server` (`127.0.0.1:12541/api/v1/dsh/*`) still works as a first hop in front of the gateway.
 
 ## Tests
 

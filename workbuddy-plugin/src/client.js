@@ -99,8 +99,13 @@ export class CodeBuddyClient {
     return this.request('GET', `/api/v1/sessions?cwd=${encodeURIComponent(cwd)}`)
   }
 
-  sessionReplay(sessionId) {
-    return this.request('GET', `/api/v1/sessions/${encodeURIComponent(sessionId)}/replay`)
+  sessionReplay(sessionId, cwd) {
+    // The CLI only keeps sessions of its own working directory active. Sessions from other
+    // projects are addressable by replay only when their cwd is passed explicitly.
+    const params = new URLSearchParams()
+    if (cwd) params.set('cwd', cwd)
+    const suffix = params.size ? `?${params}` : ''
+    return this.request('GET', `/api/v1/sessions/${encodeURIComponent(sessionId)}/replay${suffix}`)
   }
 
   listJobs({ all = true, cwd } = {}) {

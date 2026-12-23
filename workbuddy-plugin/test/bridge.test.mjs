@@ -17,8 +17,28 @@ function wrap(payload) {
   return { data: payload }
 }
 
-function createMockCodeBuddy() {
+function createMockCodeBuddy({ coldSession = false, ephemeralSession = false } = {}) {
   const calls = []
+  const ephemeralReplayEvents = [
+    {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: 's3',
+        update: { sessionUpdate: 'user_message_chunk', messageId: 'u-eph', content: { type: 'text', text: '分析安装包完整性' } },
+      },
+    },
+  ]
+  const coldReplayEvents = [
+    {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: 's2',
+        update: { sessionUpdate: 'user_message_chunk', messageId: 'u-cold', content: { type: 'text', text: 'Cold session' } },
+      },
+    },
+  ]
   const replayEvents = [
     {
       jsonrpc: '2.0',
@@ -75,24 +95,61 @@ function createMockCodeBuddy() {
       for await (const chunk of req) chunks.push(chunk)
       body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
     }
-    calls.push({ method: req.method, path: url.pathname, body })
+    calls.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body })
 
     if (url.pathname === '/api/v1/sessions' && req.method === 'GET') {
-      json(res, 200, wrap({
-        sessions: [{
-          id: 's1',
-          name: 'Bridge tests',
-          cwd: 'C:/repo/ai-mob-dev',
-          createdAt: 1700000000000,
-          updatedAt: 1700000005000,
-          messageCount: 4,
+      const sessions = [{
+        id: 's1',
+        name: 'Bridge tests',
+        cwd: 'C:/repo/ai-mob-dev',
+        createdAt: 1700000000000,
+        updatedAt: 1700000005000,
+        messageCount: 4,
+        isCurrent: false,
+      }]
+      if (coldSession) {
+        sessions.push({
+          id: 's2',
+          name: 'Cold project',
+          cwd: 'C:/repo/other',
+          createdAt: 1700000001000,
+          updatedAt: 1700000006000,
+          messageCount: 1,
           isCurrent: false,
-        }],
-      }))
+        })
+      }
+      if (ephemeralSession) {
+        sessions.push({
+          id: 's3',
+          name: 'New Session',
+          cwd: 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32',
+          createdAt: 1700000002000,
+          updatedAt: 1700000007000,
+          messageCount: 1,
+          isCurrent: false,
+        })
+      }
+      json(res, 200, wrap({ sessions }))
       return
     }
     if (url.pathname === '/api/v1/sessions/s1/replay' && req.method === 'GET') {
       json(res, 200, wrap({ sessionId: 's1', cwd: 'C:/repo/ai-mob-dev', events: replayEvents }))
+      return
+    }
+    if (coldSession && url.pathname === '/api/v1/sessions/s2/replay' && req.method === 'GET') {
+      if (url.searchParams.get('cwd') !== 'C:/repo/other') {
+        json(res, 404, { error: { code: 'SESSION_NOT_FOUND', message: 'Session not found' } })
+        return
+      }
+      json(res, 200, wrap({ sessionId: 's2', cwd: 'C:/repo/other', events: coldReplayEvents }))
+      return
+    }
+    if (ephemeralSession && url.pathname === '/api/v1/sessions/s3/replay' && req.method === 'GET') {
+      json(res, 200, wrap({
+        sessionId: 's3',
+        cwd: 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32',
+        events: ephemeralReplayEvents,
+      }))
       return
     }
     if (url.pathname === '/api/v1/jobs' && req.method === 'GET') {
@@ -230,4 +287,60 @@ test('WorkBuddy bridge maps projects, timeline, approvals and prompts to the DSH
 
   const afterApproval = await fetch(`${apiUrl}/api/v1/workbuddy/sessions/s1`).then((r) => r.json())
   assert.equal(afterApproval.pendingApprovals.length, 0)
+
+  // Detail polling reuses the replayed history instead of downloading it again per poll.
+  const replayCallsBefore = mock.calls.filter((call) => call.path === '/api/v1/sessions/s1/replay').length
+  for (let i = 0; i < 3; i += 1) {
+    await fetch(`${apiUrl}/api/v1/dsh/sessions/s1`).then((r) => r.json())
+  }
+  const replayCallsAfter = mock.calls.filter((call) => call.path === '/api/v1/sessions/s1/replay').length
+  assert.equal(replayCallsAfter, replayCallsBefore)
+})
+
+test('WorkBuddy bridge replays sessions outside the CLI cwd by passing their project cwd', async (t) => {
+  const mock = createMockCodeBuddy({ coldSession: true })
+  const cliUrl = await listen(mock.server)
+  t.after(() => mock.server.close())
+
+  const bridge = new WorkBuddyMobBridge({ baseUrl: cliUrl })
+  const api = createWorkBuddyMobHttpServer(bridge)
+  const apiUrl = await listen(api)
+  t.after(() => api.close())
+  t.after(() => bridge.close())
+
+  // Opening a session directly (before the project list is fetched) must still resolve its cwd.
+  const detailResponse = await fetch(`${apiUrl}/api/v1/dsh/sessions/s2`)
+  assert.equal(detailResponse.status, 200)
+  const detail = await detailResponse.json()
+  assert.equal(detail.session.cwd, 'C:/repo/other')
+  assert.deepEqual(detail.items.map((item) => item.text), ['Cold session'])
+
+  const projects = await fetch(`${apiUrl}/api/v1/workbuddy/projects`).then((r) => r.json())
+  assert.equal(projects.projects.length, 2)
+  const coldProject = projects.projects.find((project) => project.path === 'C:/repo/other')
+  assert.ok(coldProject, 'expected the cold project to be listed')
+  assert.equal(coldProject.sessions[0].sessionId, 's2')
+
+  const replayCalls = mock.calls.filter((call) => call.path === '/api/v1/sessions/s2/replay')
+  assert.ok(replayCalls.length > 0, 'expected replay calls for s2')
+  assert.ok(replayCalls.every((call) => call.query?.cwd === 'C:/repo/other'))
+})
+
+test('WorkBuddy bridge names scratch-folder projects and sessions from their conversation', async (t) => {
+  const mock = createMockCodeBuddy({ ephemeralSession: true })
+  const cliUrl = await listen(mock.server)
+  t.after(() => mock.server.close())
+
+  const bridge = new WorkBuddyMobBridge({ baseUrl: cliUrl })
+  const api = createWorkBuddyMobHttpServer(bridge)
+  const apiUrl = await listen(api)
+  t.after(() => api.close())
+  t.after(() => bridge.close())
+
+  const projects = await fetch(`${apiUrl}/api/v1/workbuddy/projects`).then((r) => r.json())
+  const scratch = projects.projects.find((project) => project.path === 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32')
+  assert.ok(scratch, 'expected the timestamp scratch workspace')
+  assert.equal(scratch.title, '分析安装包完整性')
+  assert.equal(scratch.sessions[0].title, '分析安装包完整性')
+  assert.equal(scratch.path, 'C:/Users/test/WorkBuddy/2026-12-21-01-48-32')
 })

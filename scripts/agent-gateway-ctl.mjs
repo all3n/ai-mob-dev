@@ -11,7 +11,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
 const GATEWAY_ENTRY = path.join(REPO_ROOT, 'agent-gateway', 'src', 'index.js')
 const ALLOWED_BACKENDS = new Set(['auto', 'dsh', 'workbuddy', 'doubao'])
-const DEFAULT_LISTEN = '127.0.0.1:12545'
+const DEFAULT_LISTEN = '127.0.0.1:12543'
 const AUTOSTART_NAME = 'AiDevMobAgentGateway'
 
 function aiHome() {
@@ -117,7 +117,7 @@ function buildConfigFromArgs(args, existing) {
 function parseListen(addr) {
   const value = String(addr ?? DEFAULT_LISTEN).trim()
   const separator = value.lastIndexOf(':')
-  if (separator <= 0) return { host: '127.0.0.1', port: 12545 }
+  if (separator <= 0) return { host: '127.0.0.1', port: 12543 }
   const port = Number.parseInt(value.slice(separator + 1), 10)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`invalid listen address: ${value}`)
@@ -624,7 +624,7 @@ Commands:
 
 Options:
   --backend <auto|dsh|workbuddy|doubao>
-  --addr <host:port>          Gateway listen address (default 127.0.0.1:12545)
+  --addr <host:port>          Gateway listen address (default 127.0.0.1:12543)
   --token <value>             Client bearer token required by the gateway
   --upstream-token <value>    Bearer token injected into upstream requests
   --dsh-upstream <url>
