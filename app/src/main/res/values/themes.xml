@@ -29,9 +29,54 @@
     </style>
 
     <style name="Theme.AiDevMob.Terminal" parent="Theme.AiDevMob">
-        <item name="android:statusBarColor">@color/terminal_bg</item>
-        <item name="android:navigationBarColor">@color/terminal_bg</item>
+        <item name="android:statusBarColor">@color/terminal_surface</item>
+        <item name="android:navigationBarColor">@color/terminal_keys_bg</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <!-- The terminal stays dark regardless of the system theme, so its controls keep a dark
+             palette too (otherwise the overflow icon and popup menu follow the light theme). -->
+        <item name="android:colorBackground">@color/terminal_bg</item>
+        <item name="colorOnBackground">@color/terminal_text_primary</item>
+        <item name="colorSurface">@color/terminal_surface</item>
+        <item name="colorOnSurface">@color/terminal_text_primary</item>
+        <item name="colorSurfaceVariant">@color/terminal_key_bg</item>
+        <item name="colorOnSurfaceVariant">@color/terminal_text_secondary</item>
+        <item name="colorControlNormal">@color/terminal_text_primary</item>
+        <item name="android:textColorPrimary">@color/terminal_text_primary</item>
+        <item name="android:textColorSecondary">@color/terminal_text_secondary</item>
+    </style>
+
+    <style name="ThemeOverlay.AiDevMob.Terminal.Popup" parent="ThemeOverlay.Material3.Dark">
+        <item name="colorSurface">@color/terminal_surface</item>
+        <item name="colorSurfaceContainer">@color/terminal_surface</item>
+        <item name="colorOnSurface">@color/terminal_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/terminal_text_secondary</item>
+        <item name="colorControlNormal">@color/terminal_text_secondary</item>
+    </style>
+
+    <style name="TextAppearance.AiDevMob.Terminal.ToolbarTitle" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textColor">@color/terminal_text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.AiDevMob.Terminal.ToolbarSubtitle" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textColor">@color/terminal_text_secondary</item>
+    </style>
+
+    <!-- Tinted page background + hairline surface cards used by list screens. -->
+    <style name="Widget.AiDevMob.Card" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">?attr/colorSurface</item>
+        <item name="strokeColor">@color/agent_card_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.AiDevMob.Card.Filled" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">@color/agent_tool_bg</item>
+        <item name="strokeColor">@color/agent_card_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">0dp</item>
     </style>
 </resources>

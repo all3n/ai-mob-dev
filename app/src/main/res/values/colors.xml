@@ -22,8 +22,23 @@
     <color name="brand_on_error">#FFFFFF</color>
 
     <color name="terminal_bg">#0F1512</color>
+    <color name="terminal_surface">#16201B</color>
+    <color name="terminal_keys_bg">#121A16</color>
+    <color name="terminal_divider">#26332C</color>
     <color name="terminal_key_bg">#1B241F</color>
+    <color name="terminal_key_bg_pressed">#263831</color>
     <color name="terminal_key_bg_active">#2F6F5E</color>
+    <color name="terminal_key_stroke">#31413A</color>
+    <color name="terminal_key_text">#DCEAE2</color>
+    <color name="terminal_text_primary">#EAF4EF</color>
+    <color name="terminal_text_secondary">#9FB3A8</color>
+    <!-- Connection status tones; the terminal is always dark, so they are theme-independent. -->
+    <color name="terminal_status_ok_bg">#163B34</color>
+    <color name="terminal_status_ok_fg">#94D4BB</color>
+    <color name="terminal_status_warn_bg">#443513</color>
+    <color name="terminal_status_warn_fg">#FFD98A</color>
+    <color name="terminal_status_error_bg">#5A1714</color>
+    <color name="terminal_status_error_fg">#FFB4AB</color>
 
     <!-- Agent timeline (chat bubbles, tool cards, status pills) -->
     <color name="agent_card_stroke">#D9E6DE</color>
@@ -45,5 +60,11 @@
     <color name="agent_status_error_fg">#BA1A1A</color>
     <color name="agent_status_neutral_bg">#E3E8E5</color>
     <color name="agent_status_neutral_fg">#5A655F</color>
+
+    <!-- Agent screens (project list / session chrome) -->
+    <color name="agent_error_container">#FFDAD6</color>
+    <color name="agent_on_error_container">#410002</color>
+    <color name="agent_dot_online">#1E8E68</color>
+    <color name="agent_dot_offline">#98A39B</color>
 
 </resources>

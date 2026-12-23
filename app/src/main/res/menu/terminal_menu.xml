@@ -5,7 +5,12 @@
         android:id="@+id/actionKeyboard"
         android:icon="@drawable/ic_keyboard"
         android:title="@string/terminal_menu_keyboard"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/actionBrowseFiles"
+        android:icon="@drawable/ic_agent_folder"
+        android:title="@string/terminal_menu_browse_files"
+        app:showAsAction="always" />
     <item
         android:id="@+id/actionTmuxNewWindow"
         android:title="@string/terminal_menu_tmux_new_window"
@@ -25,10 +30,6 @@
     <item
         android:id="@+id/actionTmuxRenameWindow"
         android:title="@string/terminal_menu_tmux_rename_window"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/actionBrowseFiles"
-        android:title="@string/terminal_menu_browse_files"
         app:showAsAction="never" />
     <item
         android:id="@+id/actionReconnect"

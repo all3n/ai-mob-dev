@@ -200,6 +200,10 @@
     <string name="terminal_status_connecting">连接中…</string>
     <string name="terminal_status_disconnected">连接已断开，点击此处重试</string>
     <string name="terminal_status_reconnecting">连接断开，%1$d 秒后重连（第 %2$d/%3$d 次）…</string>
+    <string name="terminal_state_connecting">连接中</string>
+    <string name="terminal_state_connected">已连接</string>
+    <string name="terminal_state_reconnecting">重连中</string>
+    <string name="terminal_state_disconnected">未连接</string>
     <string name="terminal_host_key_mismatch">警告：%1$s:%2$d 的主机密钥与上次不一致，已拒绝连接</string>
 
     <!-- ============================================================ settings -->
@@ -436,6 +440,16 @@
     <string name="dsh_endpoint_format">当前连接：%1$s</string>
     <string name="dsh_action_endpoint">连接配置</string>
     <string name="dsh_action_new_session">新建会话</string>
+    <string name="dsh_action_new_short">新建</string>
+    <string name="dsh_sessions_count_fmt">%1$d 个会话</string>
+    <string name="dsh_time_just_now">刚刚</string>
+    <string name="dsh_time_minutes_fmt">%1$d 分钟前</string>
+    <string name="dsh_time_hours_fmt">%1$d 小时前</string>
+    <string name="dsh_time_yesterday">昨天</string>
+    <string name="dsh_time_days_fmt">%1$d 天前</string>
+    <string name="dsh_empty_title">还没有会话</string>
+    <string name="dsh_session_empty_title">还没有消息</string>
+    <string name="dsh_session_empty_hint">在下方输入指令，开始与 Agent 对话</string>
     <string name="dsh_empty_projects">暂无项目或会话。可在上方切换后端，或点击右上角「连接配置」指向统一网关，或点击「+」新建会话。</string>
     <string name="dsh_error_load">无法连接 Agent 网关（%1$s）</string>
     <string name="dsh_error_action">请求失败：%1$s</string>

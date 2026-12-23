@@ -10,22 +10,43 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="@color/terminal_key_bg"
+        android:background="@color/terminal_surface"
+        android:elevation="0dp"
         app:navigationIcon="@drawable/ic_arrow_back"
+        app:navigationIconTint="@color/terminal_text_primary"
         app:navigationContentDescription="@string/action_back"
-        app:titleTextColor="#FFFFFF"
-        app:subtitleTextColor="#B0BEC5"
+        app:titleTextAppearance="@style/TextAppearance.AiDevMob.Terminal.ToolbarTitle"
+        app:subtitleTextAppearance="@style/TextAppearance.AiDevMob.Terminal.ToolbarSubtitle"
+        app:popupTheme="@style/ThemeOverlay.AiDevMob.Terminal.Popup"
         app:menu="@menu/terminal_menu" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/terminal_divider" />
 
     <TextView
         android:id="@+id/textConnectionStatus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="8dp"
-        android:textColor="#FFFFFF"
-        android:textSize="13sp"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="2dp"
+        android:background="@drawable/bg_agent_pill"
+        android:backgroundTint="@color/terminal_status_warn_bg"
+        android:clickable="true"
+        android:drawableStart="@drawable/ic_agent_status_dot"
+        android:drawablePadding="7dp"
+        android:drawableTint="@color/terminal_status_warn_fg"
+        android:focusable="true"
         android:gravity="center"
-        android:background="#B36B00"
+        android:paddingStart="14dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="7dp"
+        android:textColor="@color/terminal_status_warn_fg"
+        android:textSize="12sp"
         android:visibility="gone" />
 
     <!-- Wrapper exists so the scroll handle can float over the terminal; the terminal itself is
@@ -49,10 +70,18 @@
             android:contentDescription="@string/files_fast_scroll" />
     </FrameLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/terminal_divider" />
+
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/terminal_key_bg"
+        android:background="@color/terminal_keys_bg"
+        android:clipToPadding="false"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -60,8 +89,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp" />
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp" />
 
     </HorizontalScrollView>
 

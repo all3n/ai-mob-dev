@@ -46,4 +46,10 @@
     <color name="agent_status_neutral_bg">#2E3A33</color>
     <color name="agent_status_neutral_fg">#C0C9C2</color>
 
+    <!-- Agent screens (project list / session chrome) -->
+    <color name="agent_error_container">#5A1714</color>
+    <color name="agent_on_error_container">#FFDAD6</color>
+    <color name="agent_dot_online">#94D4BB</color>
+    <color name="agent_dot_offline">#6E7B74</color>
+
 </resources>

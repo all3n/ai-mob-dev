@@ -150,28 +150,72 @@ class DshProjectListFragment : Fragment() {
         val b = _binding ?: return
         val ctx = b.root.context
         val selected = DshBackend.normalize(settings.dshBackend)
+        val health = gatewayHealth
+        val hasHealth = health != null && health.hasBackendStatus
+        val density = ctx.resources.displayMetrics.density
         b.layoutBackendChips.removeAllViews()
         for (id in DshBackend.ALL) {
             val selectedChip = id == selected
+            val online: Boolean? = when {
+                !hasHealth -> null
+                DshBackend.isAuto(id) -> health?.autoResolvedBackend() != null
+                else -> health?.isAvailable(id) == true
+            }
+            val label = if (DshBackend.isAuto(id)) {
+                DshBackendUi.chipLabel(ctx, id, health)
+            } else {
+                DshBackendUi.label(ctx, id)
+            }
             val chip = Chip(ctx).apply {
-                text = DshBackendUi.chipLabel(ctx, id, gatewayHealth)
+                text = label
                 isCheckable = true
                 isChecked = selectedChip
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+                chipMinHeight = 32f * density
+                chipStartPadding = 10f * density
+                chipEndPadding = 12f * density
+                textStartPadding = 6f * density
+                textEndPadding = 0f
+                setEnsureMinTouchTargetSize(false)
                 chipBackgroundColor = ColorStateList.valueOf(
                     ContextCompat.getColor(
                         ctx,
-                        if (selectedChip) R.color.brand_primary_container
-                        else R.color.brand_surface_variant
+                        if (selectedChip) R.color.brand_primary_container else R.color.brand_surface
                     )
                 )
                 setTextColor(
                     ContextCompat.getColor(
                         ctx,
-                        if (selectedChip) R.color.brand_on_primary_container
-                        else R.color.brand_on_surface
+                        if (selectedChip) R.color.brand_on_primary_container else R.color.brand_on_surface
                     )
                 )
-                chipStrokeWidth = 0f
+                if (selectedChip) {
+                    chipStrokeWidth = 0f
+                } else {
+                    chipStrokeWidth = 1f * density
+                    chipStrokeColor = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.agent_card_stroke))
+                }
+                setChipIconVisible(true)
+                setChipIcon(
+                    ContextCompat.getDrawable(
+                        ctx,
+                        if (online == false) R.drawable.ic_agent_status_dot_outline else R.drawable.ic_agent_status_dot
+                    )
+                )
+                setChipIconTint(
+                    ColorStateList.valueOf(
+                        ContextCompat.getColor(
+                            ctx,
+                            if (online == true) R.color.agent_dot_online else R.color.agent_dot_offline
+                        )
+                    )
+                )
+                layoutParams = android.view.ViewGroup.MarginLayoutParams(
+                    android.view.ViewGroup.MarginLayoutParams.WRAP_CONTENT,
+                    android.view.ViewGroup.MarginLayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = (8f * density).toInt()
+                }
                 setOnClickListener { selectBackend(id) }
             }
             b.layoutBackendChips.addView(chip)

@@ -1,10 +1,14 @@
 package com.devhc.aidevmob.ui
 
 import android.content.Context
-import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -13,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -71,9 +76,9 @@ class TerminalActivity : AppCompatActivity() {
         }
 
         binding.toolbar.title = config.displayName
-        binding.toolbar.subtitle = config.subtitle
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.toolbar.setOnMenuItemClickListener(::onMenuItemClick)
+        configureToolbarMenu()
 
         viewClient = AppTerminalViewClient(onRequestKeyboard = ::showKeyboard)
         val settings = AppSettings(applicationContext)
@@ -131,7 +136,7 @@ class TerminalActivity : AppCompatActivity() {
             return
         }
 
-        showStatus(getString(R.string.terminal_status_tunnel_starting, tunnel.displayName))
+        showStatus(getString(R.string.terminal_status_tunnel_starting, tunnel.displayName), ConnectionState.CONNECTING)
         FrpcVisitorService.start(applicationContext, tunnelId)
         waitForTunnel(tunnelId, tunnel.displayName)
     }
@@ -152,10 +157,14 @@ class TerminalActivity : AppCompatActivity() {
                             R.string.terminal_status_tunnel_failed,
                             tunnelName,
                             status.lastError ?: getString(R.string.error_unknown)
-                        )
+                        ),
+                        ConnectionState.DISCONNECTED
                     )
                     System.currentTimeMillis() > deadline ->
-                        showStatus(getString(R.string.terminal_status_tunnel_timeout, tunnelName))
+                        showStatus(
+                            getString(R.string.terminal_status_tunnel_timeout, tunnelName),
+                            ConnectionState.DISCONNECTED
+                        )
                     else -> mainHandler.postDelayed(this, TUNNEL_POLL_INTERVAL_MS)
                 }
             }
@@ -208,7 +217,7 @@ class TerminalActivity : AppCompatActivity() {
      *  connect and every auto-reconnect attempt - if [ConnectionConfig.tmuxSession] is set, the
      *  remote `tmux new-session -A` makes this transparent since the shell's state lives in tmux. */
     private fun connectSsh() {
-        showStatus(getString(R.string.terminal_status_connecting))
+        showStatus(getString(R.string.terminal_status_connecting), ConnectionState.CONNECTING)
         val attemptId = ++connectionSeq
         val sshConnector = SshTerminalConnector(config, verifier)
         connector = sshConnector
@@ -235,7 +244,7 @@ class TerminalActivity : AppCompatActivity() {
         reconnectAttempts += 1
 
         if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
-            showStatus(getString(R.string.terminal_status_disconnected))
+            showStatus(getString(R.string.terminal_status_disconnected), ConnectionState.DISCONNECTED)
             return
         }
 
@@ -246,17 +255,64 @@ class TerminalActivity : AppCompatActivity() {
                 (delayMs / 1000).toInt(),
                 reconnectAttempts,
                 MAX_RECONNECT_ATTEMPTS
-            )
+            ),
+            ConnectionState.RECONNECTING
         )
         mainHandler.postDelayed({ if (!destroyed) connectSsh() }, delayMs)
     }
 
-    private fun showStatus(text: String) {
-        binding.textConnectionStatus.text = text
-        binding.textConnectionStatus.visibility = View.VISIBLE
+    /** Status snapshot driving the toolbar subtitle dot and the banner below the toolbar. */
+    private enum class ConnectionState { CONNECTING, CONNECTED, RECONNECTING, DISCONNECTED }
+
+    private fun configureToolbarMenu() {
+        val hasTmux = config.tmuxSession.isNotBlank()
+        listOf(
+            R.id.actionTmuxNewWindow,
+            R.id.actionTmuxNextWindow,
+            R.id.actionTmuxPrevWindow,
+            R.id.actionTmuxWindowList,
+            R.id.actionTmuxRenameWindow
+        ).forEach { binding.toolbar.menu.findItem(it).isVisible = hasTmux }
+    }
+
+    /** Colors the "● state" prefix of the toolbar subtitle without affecting the rest of the line. */
+    private fun updateToolbarStatus(state: ConnectionState) {
+        val (labelRes, colorRes) = when (state) {
+            ConnectionState.CONNECTING -> R.string.terminal_state_connecting to R.color.terminal_status_warn_fg
+            ConnectionState.CONNECTED -> R.string.terminal_state_connected to R.color.terminal_status_ok_fg
+            ConnectionState.RECONNECTING -> R.string.terminal_state_reconnecting to R.color.terminal_status_warn_fg
+            ConnectionState.DISCONNECTED -> R.string.terminal_state_disconnected to R.color.terminal_status_error_fg
+        }
+        val subtitle = SpannableString("● ${getString(labelRes)} · ${config.subtitle}")
+        subtitle.setSpan(
+            ForegroundColorSpan(getColor(colorRes)),
+            0,
+            1,
+            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        binding.toolbar.subtitle = subtitle
+    }
+
+    private fun showStatus(text: String, state: ConnectionState) {
+        updateToolbarStatus(state)
+        val (bgRes, fgRes) = when (state) {
+            ConnectionState.CONNECTED -> R.color.terminal_status_ok_bg to R.color.terminal_status_ok_fg
+            ConnectionState.CONNECTING, ConnectionState.RECONNECTING ->
+                R.color.terminal_status_warn_bg to R.color.terminal_status_warn_fg
+            ConnectionState.DISCONNECTED -> R.color.terminal_status_error_bg to R.color.terminal_status_error_fg
+        }
+        val fg = getColor(fgRes)
+        binding.textConnectionStatus.apply {
+            this.text = text
+            setTextColor(fg)
+            compoundDrawableTintList = ColorStateList.valueOf(fg)
+            backgroundTintList = ColorStateList.valueOf(getColor(bgRes))
+            visibility = View.VISIBLE
+        }
     }
 
     private fun hideStatus() {
+        updateToolbarStatus(ConnectionState.CONNECTED)
         binding.textConnectionStatus.visibility = View.GONE
     }
 
@@ -319,14 +375,14 @@ class TerminalActivity : AppCompatActivity() {
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.setBackgroundColor(getColor(R.color.terminal_key_bg_active))
+                    view.isPressed = true
                     onPress()
                     mainHandler.postDelayed(repeat, KEY_REPEAT_DELAY_MS)
                 }
                 // Also on CANCEL, which is what scrolling the key row delivers - missing it would
                 // leave the key repeating forever.
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.setBackgroundColor(getColor(R.color.terminal_key_bg))
+                    view.isPressed = false
                     mainHandler.removeCallbacks(repeat)
                 }
             }
@@ -340,9 +396,7 @@ class TerminalActivity : AppCompatActivity() {
         var pressed = false
         view.setOnClickListener {
             pressed = !pressed
-            view.setBackgroundColor(
-                if (pressed) getColor(R.color.terminal_key_bg_active) else getColor(R.color.terminal_key_bg)
-            )
+            view.isSelected = pressed
             onToggle(pressed)
         }
         binding.extraKeysRow.addView(view)
@@ -352,15 +406,19 @@ class TerminalActivity : AppCompatActivity() {
         return TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(getColor(R.color.terminal_key_bg))
-            setPadding(dpToPx(16f), dpToPx(10f), dpToPx(16f), dpToPx(10f))
+            setTextColor(getColor(R.color.terminal_key_text))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.MONOSPACE
+            setBackgroundResource(R.drawable.bg_terminal_key)
+            setPadding(dpToPx(13f), dpToPx(8f), dpToPx(13f), dpToPx(8f))
+            minWidth = dpToPx(42f)
+            minimumHeight = dpToPx(38f)
             isClickable = true
             isFocusable = true
-            val margin = dpToPx(2f)
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            val margin = dpToPx(3f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(margin, margin, margin, margin) }
         }
     }

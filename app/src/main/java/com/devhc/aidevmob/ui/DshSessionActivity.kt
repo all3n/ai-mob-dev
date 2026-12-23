@@ -380,11 +380,7 @@ class DshSessionActivity : AppCompatActivity() {
         isRunning = detail.running
         val pendingCount = detail.pendingApprovals.size + detail.pendingQuestions.size
         hasPendingInteraction = pendingCount > 0
-        binding.textStatusBadge.text = when {
-            pendingCount > 0 -> getString(R.string.dsh_session_status_waiting, pendingCount)
-            detail.running -> getString(R.string.dsh_session_status_running)
-            else -> getString(R.string.dsh_session_status_idle)
-        }
+        applyStatusBadge(pendingCount, detail.running)
 
         binding.buttonStop.visibility = if (detail.running) View.VISIBLE else View.GONE
         binding.buttonStop.isEnabled = true
@@ -430,11 +426,39 @@ class DshSessionActivity : AppCompatActivity() {
         scheduleNextPoll()
     }
 
+    private fun applyStatusBadge(pendingCount: Int, running: Boolean) {
+        val badge = binding.textStatusBadge
+        badge.visibility = View.VISIBLE
+        when {
+            pendingCount > 0 -> {
+                badge.text = getString(R.string.dsh_session_status_waiting, pendingCount)
+                badge.backgroundTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.agent_status_pending_bg)
+                )
+                badge.setTextColor(ContextCompat.getColor(this, R.color.agent_status_pending_fg))
+            }
+            running -> {
+                badge.text = getString(R.string.dsh_session_status_running)
+                badge.backgroundTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.agent_status_run_bg)
+                )
+                badge.setTextColor(ContextCompat.getColor(this, R.color.agent_status_run_fg))
+            }
+            else -> {
+                badge.text = getString(R.string.dsh_session_status_idle)
+                badge.backgroundTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.agent_status_neutral_bg)
+                )
+                badge.setTextColor(ContextCompat.getColor(this, R.color.agent_status_neutral_fg))
+            }
+        }
+    }
+
     private fun updateComposerButtons() {
         val busy = isSendingPrompt || isExecutingCommand
         binding.buttonSend.isEnabled = !busy
         binding.buttonSteer.isEnabled = !busy
-        binding.buttonSend.text = getString(
+        binding.buttonSend.contentDescription = getString(
             when {
                 isSendingPrompt -> R.string.dsh_action_sending
                 isRunning -> R.string.dsh_action_queue

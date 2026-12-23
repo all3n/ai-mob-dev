@@ -212,6 +212,10 @@
     <string name="terminal_status_connecting">Connecting…</string>
     <string name="terminal_status_disconnected">Disconnected. Tap here to retry</string>
     <string name="terminal_status_reconnecting">Disconnected, reconnecting in %1$ds (attempt %2$d/%3$d)…</string>
+    <string name="terminal_state_connecting">Connecting</string>
+    <string name="terminal_state_connected">Connected</string>
+    <string name="terminal_state_reconnecting">Reconnecting</string>
+    <string name="terminal_state_disconnected">Disconnected</string>
     <string name="terminal_host_key_mismatch">Warning: the host key of %1$s:%2$d differs from last time — connection refused</string>
 
     <!-- ============================================================ settings -->
@@ -449,6 +453,16 @@
     <string name="dsh_endpoint_format">Endpoint: %1$s</string>
     <string name="dsh_action_endpoint">Configure Endpoint</string>
     <string name="dsh_action_new_session">New Session</string>
+    <string name="dsh_action_new_short">New</string>
+    <string name="dsh_sessions_count_fmt">%1$d sessions</string>
+    <string name="dsh_time_just_now">just now</string>
+    <string name="dsh_time_minutes_fmt">%1$d min ago</string>
+    <string name="dsh_time_hours_fmt">%1$d h ago</string>
+    <string name="dsh_time_yesterday">yesterday</string>
+    <string name="dsh_time_days_fmt">%1$d d ago</string>
+    <string name="dsh_empty_title">No sessions yet</string>
+    <string name="dsh_session_empty_title">No messages yet</string>
+    <string name="dsh_session_empty_hint">Type a prompt below to start the conversation</string>
     <string name="dsh_empty_projects">No projects or sessions yet. Pick a backend above, tap Configure Endpoint to point the phone at the agent gateway, or tap + to start a session.</string>
     <string name="dsh_error_load">Could not reach the agent gateway (%1$s)</string>
     <string name="dsh_error_action">Request failed: %1$s</string>
